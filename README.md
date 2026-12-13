@@ -12,7 +12,7 @@ contain every payslip field.
 
 | Tool | Version |
 | --- | --- |
-| Flutter | **3.35 or newer** (stable) |
+| Flutter | **3.35 or newer** (stable). CI uses 3.50.3 / Dart 3.14.3 |
 | Dart | 3.9 or newer (comes with Flutter) |
 | Windows build | Visual Studio 2022 with "Desktop development with C++" |
 | Android build | Android SDK + JDK 17 |
@@ -269,15 +269,25 @@ analyzes and the payroll tests pass.
 
 ## 11. Verification status
 
-This repository was written **without a local Flutter/Dart SDK**, as required. Therefore:
+This repository was written **without a local Flutter/Dart SDK**, as required.
+What was checked and what was not:
 
-* `flutter pub get`, `flutter analyze`, `flutter test` and all builds were **not** run here.
-* No emulator, device or print preview was executed.
-* The formulas are covered by unit tests that CI runs; the UI and PDF layout are not
-  verified visually and need a first run on your machine.
+**Checked on GitHub Actions (Flutter 3.50.3, Dart 3.14.3):**
 
-Please run `flutter pub get`, `flutter analyze` and `flutter test` first, then the app.
-If CI is red, the failing step names the file to fix.
+* `flutter pub get` succeeded.
+* `flutter analyze` reported no errors and no warnings (only deprecation info notes).
+* `flutter test` passed all payroll, Jalali-month, tax and snapshot tests.
+* Run: <https://github.com/mohoyek/Time_personeli/actions>
+
+**Not checked here (needs a machine with an SDK/macOS):**
+
+* Windows, Android and iOS builds.
+* App startup, every screen, the fast entry flow and the database on a real device.
+* PDF font shaping, print dialogs and Excel opening in Microsoft Excel.
+* Backup, restore and undo on real folders.
+
+Please run `flutter pub get`, `flutter analyze` and `flutter test` locally, then the app,
+and go through the acceptance checklist in section 10.
 
 ---
 
