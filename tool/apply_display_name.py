@@ -45,7 +45,8 @@ def patch_android() -> int:
         print("ERROR: no android:label found in AndroidManifest.xml")
         return 1
     manifest.write_text(patched, encoding="utf-8")
-    print(f"Android label set to {DISPLAY_NAME} ({count} place(s))")
+    # ASCII only: the Windows console code page cannot print Persian text.
+    print(f"Android label set to the Persian display name ({count} place(s))")
     return 0
 
 
@@ -64,7 +65,8 @@ def patch_windows() -> int:
         print("ERROR: window title literal L\"time_personeli\" not found")
         return 1
     main_cpp.write_text(patched, encoding="utf-8")
-    print(f"Windows window title set to {DISPLAY_NAME} ({count} place(s))")
+    # ASCII only: the Windows console code page cannot print Persian text.
+    print(f"Windows window title set to the Persian display name ({count} place(s))")
     return 0
 
 
