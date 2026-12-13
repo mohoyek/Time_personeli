@@ -1,0 +1,82 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/jalali_month.dart';
+import '../../providers/app_providers.dart';
+import '../theme.dart';
+
+/// Month pager shared by the dashboard, work log, payroll and reports.
+class MonthSelector extends ConsumerWidget {
+  const MonthSelector({super.key, this.compact = false});
+
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final JalaliMonth month = ref.watch(selectedMonthProvider);
+    final JalaliMonth current = JalaliMonth.current();
+    final bool isCurrent = month == current;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE3E9E7)),
+      ),
+      padding: EdgeInsets.symmetric(
+        horizontal: compact ? 4 : 8,
+        vertical: compact ? 2 : 6,
+      ),
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: <Widget>[
+          IconButton(
+            tooltip: 'ماه قبل',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => ref.read(selectedMonthProvider.notifier).state =
+                month.previous,
+            icon: const Icon(Icons.chevron_right),
+          ),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(8),
+              onTap: () => ref.read(selectedMonthProvider.notifier).state =
+                  JalaliMonth.current(),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Column(
+                  children: <Widget>[
+                    Text(
+                      month.label,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: compact ? 14 : 16,
+                        color: AppColors.primary,
+                      ),
+                    ),
+                    if (!isCurrent)
+                      Text(
+                        'برای بازگشت به ماه جاری بزنید',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'ماه بعد',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => ref.read(selectedMonthProvider.notifier).state =
+                month.next,
+            icon: const Icon(Icons.chevron_left),
+          ),
+        ],
+      ),
+    );
+  }
+}

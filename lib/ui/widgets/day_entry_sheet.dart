@@ -1,0 +1,370 @@
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/format.dart';
+import '../../core/labels.dart';
+import '../../models/jalali_month.dart';
+import '../../models/mission.dart';
+import '../../models/work_day.dart';
+import '../../providers/app_providers.dart';
+import '../theme.dart';
+
+/// Opens the fast daily entry sheet.
+///
+/// Two taps are enough for a normal day: tap the day, tap a preset.
+Future<void> showDayEntrySheet(BuildContext context, DateTime date) {
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    backgroundColor: Colors.white,
+    builder: (BuildContext context) => DayEntrySheet(date: date),
+  );
+}
+
+class DayEntrySheet extends ConsumerStatefulWidget {
+  const DayEntrySheet({super.key, required this.date});
+
+  final DateTime date;
+
+  @override
+  ConsumerState<DayEntrySheet> createState() => _DayEntrySheetState();
+}
+
+class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
+  final TextEditingController _regular = TextEditingController();
+  final TextEditingController _overtime = TextEditingController();
+  final TextEditingController _night = TextEditingController();
+  final TextEditingController _note = TextEditingController();
+
+  bool _holiday = false;
+  LeaveType? _leave;
+  int? _missionId;
+  bool _loading = true;
+  bool _saving = false;
+  bool _hadEntry = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _regular.dispose();
+    _overtime.dispose();
+    _night.dispose();
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final WorkDay? day =
+        await ref.read(repositoryProvider).workDayOn(widget.date);
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _hadEntry = day != null;
+      if (day != null) {
+        _regular.text = _hoursText(day.regularHours);
+        _overtime.text = _hoursText(day.overtimeHours);
+        _night.text = _hoursText(day.nightHours);
+        _note.text = day.note;
+        _holiday = day.isHoliday;
+        _leave = day.leaveType;
+        _missionId = day.missionId;
+      }
+    });
+  }
+
+  String _hoursText(double value) =>
+      value == 0 ? '' : formatNumber(value, decimals: 2).replaceAll('٬', '');
+
+  Future<void> _persist(WorkDay day) async {
+    setState(() => _saving = true);
+    await ref.read(repositoryProvider).upsertWorkDay(day);
+    if (!mounted) return;
+    refreshMonthData(ref);
+    final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+    Navigator.of(context).pop();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('${formatDate(widget.date)} ذخیره شد.'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+  }
+
+  Future<void> _saveForm() async {
+    final WorkDay day = WorkDay(
+      date: widget.date,
+      regularHours: parseDecimal(_regular.text),
+      overtimeHours: parseDecimal(_overtime.text),
+      nightHours: parseDecimal(_night.text),
+      isHoliday: _holiday,
+      leaveType: _leave,
+      missionId: _missionId,
+      note: _note.text.trim(),
+      updatedAt: DateTime.now(),
+    );
+    if (day.isEmptyEntry) {
+      await _delete(confirm: false);
+      return;
+    }
+    await _persist(day);
+  }
+
+  Future<void> _applyPreset({
+    double regular = 0,
+    double overtime = 0,
+    double night = 0,
+    bool holiday = false,
+    LeaveType? leave,
+  }) async {
+    await _persist(
+      WorkDay(
+        date: widget.date,
+        regularHours: regular,
+        overtimeHours: overtime,
+        nightHours: night,
+        isHoliday: holiday,
+        leaveType: leave,
+        missionId: _missionId,
+        note: _note.text.trim(),
+        updatedAt: DateTime.now(),
+      ),
+    );
+  }
+
+  Future<void> _delete({bool confirm = true}) async {
+    if (confirm) {
+      final bool? ok = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('حذف کارکرد روز'),
+          content: Text('کارکرد ${formatDateLong(widget.date)} حذف شود؟'),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('حذف'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await ref.read(repositoryProvider).deleteWorkDay(widget.date);
+    if (!mounted) return;
+    refreshMonthData(ref);
+    Navigator.of(context).pop();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final JalaliMonth month = ref.watch(selectedMonthProvider);
+    final List<Mission> missions =
+        ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom + 12,
+      ),
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: _loading
+            ? const SizedBox(
+                height: 160,
+                child: Center(child: CircularProgressIndicator()),
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                mainAxisSize: MainAxisSize.min,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              formatDateLong(widget.date),
+                              style: const TextStyle(
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                            Text(
+                              '${formatWeekday(widget.date)} • ${month.label}',
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: Colors.grey.shade600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (_hadEntry)
+                        IconButton(
+                          tooltip: 'حذف',
+                          onPressed: _saving ? null : _delete,
+                          icon: const Icon(Icons.delete_outline,
+                              color: AppColors.danger),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: <Widget>[
+                      _preset('۸ ساعت', () => _applyPreset(regular: 8)),
+                      _preset('۸ + ۲',
+                          () => _applyPreset(regular: 8, overtime: 2)),
+                      _preset('۱۰ ساعت',
+                          () => _applyPreset(regular: 8, overtime: 2)),
+                      _preset('شب‌کاری',
+                          () => _applyPreset(regular: 8, night: 4)),
+                      _preset('تعطیل',
+                          () => _applyPreset(regular: 8, holiday: true)),
+                      _preset('مرخصی',
+                          () => _applyPreset(leave: LeaveType.paid)),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _hoursField(
+                          controller: _regular,
+                          label: 'ساعت عادی',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _hoursField(
+                          controller: _overtime,
+                          label: 'اضافه‌کاری',
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _hoursField(
+                          controller: _night,
+                          label: 'شب‌کاری',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile.adaptive(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('روز تعطیل', style: TextStyle(fontSize: 14)),
+                    subtitle: const Text(
+                      'تعطیل رسمی یا روز تعطیل هفتگی',
+                      style: TextStyle(fontSize: 11),
+                    ),
+                    value: _holiday,
+                    onChanged: (bool value) => setState(() => _holiday = value),
+                  ),
+                  const SizedBox(height: 4),
+                  DropdownButtonFormField<LeaveType?>(
+                    value: _leave,
+                    decoration: const InputDecoration(labelText: 'مرخصی'),
+                    items: <DropdownMenuItem<LeaveType?>>[
+                      const DropdownMenuItem<LeaveType?>(
+                        child: Text('بدون مرخصی'),
+                      ),
+                      ...LeaveType.values.map(
+                        (LeaveType type) => DropdownMenuItem<LeaveType?>(
+                          value: type,
+                          child: Text(leaveTypeLabel(type)),
+                        ),
+                      ),
+                    ],
+                    onChanged: (LeaveType? value) =>
+                        setState(() => _leave = value),
+                  ),
+                  const SizedBox(height: 10),
+                  DropdownButtonFormField<int?>(
+                    value: _missionId,
+                    decoration: const InputDecoration(labelText: 'ماموریت'),
+                    items: <DropdownMenuItem<int?>>[
+                      const DropdownMenuItem<int?>(
+                        child: Text('بدون ماموریت'),
+                      ),
+                      ...missions.map(
+                        (Mission mission) => DropdownMenuItem<int?>(
+                          value: mission.id,
+                          child: Text(
+                            '${mission.destination} (${formatDate(mission.startDate)})',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                      ),
+                    ],
+                    onChanged: (int? value) =>
+                        setState(() => _missionId = value),
+                  ),
+                  if (_leave != null && _missionId != null)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(
+                        'این روز ماموریت است؛ مرخصی در محاسبه اثر ندارد.',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: Colors.orange.shade800,
+                        ),
+                      ),
+                    ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    controller: _note,
+                    decoration: const InputDecoration(labelText: 'یادداشت'),
+                    maxLines: 2,
+                  ),
+                  const SizedBox(height: 14),
+                  FilledButton.icon(
+                    onPressed: _saving ? null : _saveForm,
+                    icon: const Icon(Icons.check),
+                    label: Text(_saving ? 'در حال ذخیره...' : 'ذخیره'),
+                  ),
+                ],
+              ),
+      ),
+    );
+  }
+
+  Widget _preset(String label, VoidCallback onTap) {
+    return ActionChip(
+      label: Text(label),
+      onPressed: _saving ? null : onTap,
+      backgroundColor: AppColors.primarySoft,
+      labelStyle: const TextStyle(
+        color: AppColors.primary,
+        fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  Widget _hoursField({
+    required TextEditingController controller,
+    required String label,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      textAlign: TextAlign.center,
+      inputFormatters: <TextInputFormatter>[
+        FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹\.٫]')),
+      ],
+      decoration: InputDecoration(labelText: label, hintText: '۰'),
+    );
+  }
+}

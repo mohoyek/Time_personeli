@@ -1,0 +1,361 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/format.dart';
+import '../../models/jalali_month.dart';
+import '../../models/monthly_calc.dart';
+import '../../models/payroll_result.dart';
+import '../../providers/app_providers.dart';
+import '../theme.dart';
+import '../widgets/month_selector.dart';
+import '../widgets/page_body.dart';
+
+/// Monthly payroll calculation with an explicit, saved snapshot.
+class PayrollScreen extends ConsumerWidget {
+  const PayrollScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final JalaliMonth month = ref.watch(selectedMonthProvider);
+    final MonthlyCalc? saved = ref.watch(monthCalcProvider).asData?.value;
+    final PayrollResult? live = ref.watch(liveResultProvider).asData?.value;
+    final PayrollResult? result = saved?.result ?? live;
+
+    return PageBody(
+      child: ListView(
+        children: <Widget>[
+          const MonthSelector(),
+          const SizedBox(height: 12),
+          if (result == null)
+            const Padding(
+              padding: EdgeInsets.all(24),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else ...<Widget>[
+            _netCard(result),
+            const SizedBox(height: 12),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () {
+                      refreshMonthData(ref);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(content: Text('محاسبه دوباره انجام شد.')),
+                      );
+                    },
+                    icon: const Icon(Icons.refresh, size: 18),
+                    label: const Text('محاسبه دوباره'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: FilledButton.icon(
+                    onPressed: () => _save(context, ref, month, saved),
+                    icon: const Icon(Icons.save_outlined, size: 18),
+                    label: Text(saved == null ? 'ذخیره نتیجه' : 'به‌روزرسانی ذخیره'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (saved != null) _savedNote(saved),
+            const SizedBox(height: 10),
+            _ruleCard(saved?.lawVersionLabel ?? result.ruleVersionLabel, saved),
+            const SizedBox(height: 10),
+            _hoursCard(result),
+            const SizedBox(height: 10),
+            _amountCard(
+              title: 'حقوق و مزایا',
+              lines: result.earningLines,
+              totalLabel: 'جمع کل',
+              total: result.grossEarningsRial,
+            ),
+            const SizedBox(height: 10),
+            _amountCard(
+              title: 'کسورات',
+              lines: result.deductionLines,
+              totalLabel: 'جمع کسورات',
+              total: result.totalDeductionsRial,
+              color: AppColors.danger,
+            ),
+            const SizedBox(height: 10),
+            _employerCard(result),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _save(
+    BuildContext context,
+    WidgetRef ref,
+    JalaliMonth month,
+    MonthlyCalc? existing,
+  ) async {
+    if (existing != null) {
+      final bool? ok = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('ذخیره دوباره ماه'),
+          content: const Text(
+            'برای این ماه یک محاسبه ذخیره‌شده وجود دارد. '
+            'با ذخیره دوباره، مقادیر قبلی جایگزین می‌شوند. ادامه می‌دهید؟',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('ذخیره'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true) return;
+    }
+    await ref.read(monthPayrollServiceProvider).calculateAndSave(month);
+    if (!context.mounted) return;
+    refreshMonthData(ref);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('محاسبه ${month.label} ذخیره شد.')),
+    );
+  }
+
+  Widget _netCard(PayrollResult result) {
+    return Container(
+      padding: const EdgeInsets.all(18),
+      decoration: BoxDecoration(
+        gradient: const LinearGradient(
+          colors: <Color>[AppColors.primary, Color(0xFF2C7A72)],
+          begin: Alignment.topRight,
+          end: Alignment.bottomLeft,
+        ),
+        borderRadius: BorderRadius.circular(16),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Text(
+            'خالص پرداختی این ماه',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.85),
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            formatRial(result.netPayRial),
+            style: const TextStyle(
+              fontSize: 24,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            '${formatNumber(result.netPayRial / 10)} تومان',
+            style: TextStyle(
+              fontSize: 12,
+              color: Colors.white.withValues(alpha: 0.85),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _savedNote(MonthlyCalc calc) {
+    return Container(
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: AppColors.primarySoft,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Row(
+        children: <Widget>[
+          const Icon(Icons.verified_outlined, size: 18,
+              color: AppColors.primary),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              'ذخیره‌شده در ${formatDateTime(calc.computedAt)}. '
+              'این اعداد با تغییر قوانین بعدی تغییر نمی‌کنند.',
+              style: const TextStyle(fontSize: 11, height: 1.6),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _ruleCard(String label, MonthlyCalc? saved) {
+    return Card(
+      child: ListTile(
+        leading: const Icon(Icons.gavel_outlined, color: AppColors.primary),
+        title: Text('نسخه قوانین: $label',
+            style: const TextStyle(fontSize: 13)),
+        subtitle: Text(
+          saved == null
+              ? 'پیش‌نمایش؛ برای تثبیت اعداد، نتیجه را ذخیره کنید.'
+              : 'قوانین استفاده‌شده در این محاسبه',
+          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+        ),
+      ),
+    );
+  }
+
+  Widget _hoursCard(PayrollResult result) {
+    final List<List<String>> items = <List<String>>[
+      <String>['روز کارکرد', toPersianDigits(result.workedDays)],
+      <String>['ساعت عادی', formatHours(result.regularHours)],
+      <String>['اضافه‌کاری', formatHours(result.overtimeHours)],
+      <String>['شب‌کاری', formatHours(result.nightHours)],
+      <String>['ماموریت', toPersianDigits(result.missionDays)],
+      <String>['مرخصی', toPersianDigits(result.paidLeaveDays)],
+    ];
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 12,
+          children: items
+              .map(
+                (List<String> item) => SizedBox(
+                  width: 96,
+                  child: Column(
+                    children: <Widget>[
+                      Text(
+                        item[1],
+                        style: const TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: AppColors.primary,
+                        ),
+                      ),
+                      Text(
+                        item[0],
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: Colors.grey.shade600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+              .toList(growable: false),
+        ),
+      ),
+    );
+  }
+
+  Widget _amountCard({
+    required String title,
+    required List<PayrollLine> lines,
+    required String totalLabel,
+    required int total,
+    Color color = AppColors.success,
+  }) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Text(
+                  title,
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  formatRial(total),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: color,
+                  ),
+                ),
+              ],
+            ),
+            const Divider(height: 18),
+            if (lines.isEmpty)
+              Text(
+                'موردی ثبت نشده',
+                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              )
+            else
+              ...lines.map(
+                (PayrollLine line) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 5),
+                  child: Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: Text(
+                          line.label,
+                          style: const TextStyle(fontSize: 12),
+                        ),
+                      ),
+                      Text(
+                        formatRial(line.amountRial),
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _employerCard(PayrollResult result) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'اطلاعات بیمه',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            _insuranceRow('مبنای بیمه', result.insuranceBaseRial),
+            _insuranceRow('سهم کارگر', result.insuranceEmployeeRial),
+            _insuranceRow('سهم کارفرما', result.insuranceEmployerRial),
+            _insuranceRow('درآمد مشمول مالیات', result.taxableIncomeRial),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _insuranceRow(String label, int value) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(label, style: const TextStyle(fontSize: 11.5)),
+          ),
+          Text(
+            formatRial(value),
+            style: const TextStyle(fontSize: 11.5),
+          ),
+        ],
+      ),
+    );
+  }
+}
