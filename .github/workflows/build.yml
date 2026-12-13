@@ -1,0 +1,92 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - feat/mvp-phase1
+      - main
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows release build
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The windows/ and android/ runners are not committed on purpose, so CI
+      # generates them from the existing pubspec. The project name must stay
+      # time_personeli or the generated plugin registrant will not match.
+      - name: Generate platform runners
+        run: flutter create --platforms=windows,android --project-name time_personeli .
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+
+  android:
+    name: Android release build
+    # Windows must be green first: a broken Dart/asset layer would only repeat
+    # the same failure on a slower job.
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate platform runners
+        run: flutter create --platforms=windows,android --project-name time_personeli .
+
+      # No keystore is committed, so the APK is signed with the debug key.
+      # This is enough to prove the Android build compiles; store-ready signing
+      # needs the owner's key.properties and is out of scope for CI.
+      - name: Build Android APK
+        run: flutter build apk --debug
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: build/app/outputs/flutter-apk/*.apk
+          if-no-files-found: error
