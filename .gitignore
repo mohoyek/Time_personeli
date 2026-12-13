@@ -1,0 +1,69 @@
+# Flutter / Dart
+.dart_tool/
+.packages
+.pub-cache/
+.pub/
+build/
+.flutter-plugins
+.flutter-plugins-dependencies
+**/generated_plugin_registrant.dart
+.idea/
+.vscode/
+*.iml
+*.ipr
+*.iws
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Windows / CMake / mobile build output
+windows/flutter/ephemeral/
+linux/flutter/ephemeral/
+macos/Flutter/ephemeral/
+*.exe
+*.dll
+*.pdb
+*.ilk
+*.obj
+*.suo
+*.user
+{ios,android}/.gradle/
+android/local.properties
+android/key.properties
+*.jks
+*.keystore
+ios/Pods/
+ios/.symlinks/
+ios/Flutter/Flutter.framework
+ios/Flutter/Flutter.podspec
+ios/Flutter/Generated.xcconfig
+ios/Flutter/flutter_export_environment.sh
+ios/Runner/GeneratedPluginRegistrant.*
+ios/Runner/AppDelegate.swift.orig
+
+# Local data and exports (never commit user data)
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.xlsx
+*.zip
+*.pdf
+backups/
+time_personeli_backup_*
+
+# Secrets
+.env
+.env.*
+*.pem
+*.key
+secrets.json
+
+# Test / tooling output
+coverage/
+test/.test_coverage.dart
+*.log

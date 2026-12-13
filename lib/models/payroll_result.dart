@@ -1,0 +1,258 @@
+import 'dart:convert';
+
+/// One row of an earnings/deduction breakdown in a payslip.
+class PayrollLine {
+  const PayrollLine({
+    required this.key,
+    required this.label,
+    required this.amountRial,
+  });
+
+  final String key;
+  final String label;
+  final int amountRial;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'key': key,
+        'label': label,
+        'amountRial': amountRial,
+      };
+
+  factory PayrollLine.fromJson(Map<String, dynamic> json) => PayrollLine(
+        key: (json['key'] as String?) ?? '',
+        label: (json['label'] as String?) ?? '',
+        amountRial: (json['amountRial'] as num?)?.round() ?? 0,
+      );
+}
+
+/// The immutable result of a payroll calculation for one Jalali month.
+///
+/// It is stored verbatim in `monthly_calcs.result` so an old payslip always
+/// reprints the same numbers, even after the rules change.
+///
+/// All money values are rial. The payslip fields required in phase 2 are all
+/// present here (base, benefits, overtime, mission, insurance, tax, net pay).
+class PayrollResult {
+  const PayrollResult({
+    required this.monthKey,
+    required this.ruleVersionLabel,
+    required this.computedAt,
+    required this.workedDays,
+    required this.missionDays,
+    required this.paidLeaveDays,
+    required this.unpaidLeaveDays,
+    required this.regularHours,
+    required this.overtimeHours,
+    required this.nightHours,
+    required this.holidayHours,
+    required this.dailyRateRial,
+    required this.hourlyRateRial,
+    required this.baseSalaryRial,
+    required this.seniorityPayRial,
+    required this.housingAllowanceRial,
+    required this.foodAllowanceRial,
+    required this.overtimePayRial,
+    required this.nightShiftPayRial,
+    required this.holidayPayRial,
+    required this.missionPayRial,
+    required this.otherEarningsRial,
+    required this.grossEarningsRial,
+    required this.insuranceEmployeeRial,
+    required this.insuranceEmployerRial,
+    required this.insuranceBaseRial,
+    required this.taxableIncomeRial,
+    required this.taxRial,
+    required this.unpaidLeaveDeductionRial,
+    required this.otherDeductionsRial,
+    required this.netPayRial,
+  });
+
+  final String monthKey;
+  final String ruleVersionLabel;
+  final DateTime computedAt;
+
+  // Quantities
+  final int workedDays;
+  final int missionDays;
+  final int paidLeaveDays;
+  final int unpaidLeaveDays;
+  final double regularHours;
+  final double overtimeHours;
+  final double nightHours;
+  final double holidayHours;
+
+  // Rates
+  final int dailyRateRial;
+  final int hourlyRateRial;
+
+  // Earnings
+  final int baseSalaryRial;
+  final int seniorityPayRial;
+  final int housingAllowanceRial;
+  final int foodAllowanceRial;
+  final int overtimePayRial;
+  final int nightShiftPayRial;
+  final int holidayPayRial;
+  final int missionPayRial;
+  final int otherEarningsRial;
+  final int grossEarningsRial;
+
+  // Deductions
+  final int insuranceEmployeeRial;
+  final int insuranceEmployerRial;
+  final int insuranceBaseRial;
+  final int taxableIncomeRial;
+  final int taxRial;
+  final int unpaidLeaveDeductionRial;
+  final int otherDeductionsRial;
+
+  final int netPayRial;
+
+  int get totalDeductionsRial =>
+      insuranceEmployeeRial +
+      taxRial +
+      unpaidLeaveDeductionRial +
+      otherDeductionsRial;
+
+  /// Ordered earnings lines, ready for a payslip template.
+  List<PayrollLine> get earningLines => <PayrollLine>[
+        PayrollLine(
+            key: 'base', label: 'حقوق پایه', amountRial: baseSalaryRial),
+        if (seniorityPayRial > 0)
+          PayrollLine(
+              key: 'seniority',
+              label: 'پایه سنوات',
+              amountRial: seniorityPayRial),
+        if (housingAllowanceRial > 0)
+          PayrollLine(
+              key: 'housing',
+              label: 'حق مسکن',
+              amountRial: housingAllowanceRial),
+        if (foodAllowanceRial > 0)
+          PayrollLine(
+              key: 'food', label: 'بن خواربار', amountRial: foodAllowanceRial),
+        if (overtimePayRial > 0)
+          PayrollLine(
+              key: 'overtime',
+              label: 'اضافه‌کاری',
+              amountRial: overtimePayRial),
+        if (nightShiftPayRial > 0)
+          PayrollLine(
+              key: 'night', label: 'فوق‌العاده شب‌کاری',
+              amountRial: nightShiftPayRial),
+        if (holidayPayRial > 0)
+          PayrollLine(
+              key: 'holiday', label: 'فوق‌العاده تعطیل',
+              amountRial: holidayPayRial),
+        if (missionPayRial > 0)
+          PayrollLine(
+              key: 'mission',
+              label: 'کمک‌هزینه ماموریت',
+              amountRial: missionPayRial),
+        if (otherEarningsRial > 0)
+          PayrollLine(
+              key: 'other', label: 'سایر مزایا', amountRial: otherEarningsRial),
+      ];
+
+  /// Ordered deduction lines, ready for a payslip template.
+  List<PayrollLine> get deductionLines => <PayrollLine>[
+        if (insuranceEmployeeRial > 0)
+          PayrollLine(
+              key: 'insurance',
+              label: 'بیمه تامین اجتماعی (سهم کارگر)',
+              amountRial: insuranceEmployeeRial),
+        if (taxRial > 0)
+          PayrollLine(
+              key: 'tax', label: 'مالیات بر درآمد', amountRial: taxRial),
+        if (unpaidLeaveDeductionRial > 0)
+          PayrollLine(
+              key: 'unpaidLeave',
+              label: 'کسر مرخصی بدون حقوق',
+              amountRial: unpaidLeaveDeductionRial),
+        if (otherDeductionsRial > 0)
+          PayrollLine(
+              key: 'otherDeduction',
+              label: 'سایر کسورات',
+              amountRial: otherDeductionsRial),
+      ];
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'monthKey': monthKey,
+        'ruleVersionLabel': ruleVersionLabel,
+        'computedAt': computedAt.toIso8601String(),
+        'workedDays': workedDays,
+        'missionDays': missionDays,
+        'paidLeaveDays': paidLeaveDays,
+        'unpaidLeaveDays': unpaidLeaveDays,
+        'regularHours': regularHours,
+        'overtimeHours': overtimeHours,
+        'nightHours': nightHours,
+        'holidayHours': holidayHours,
+        'dailyRateRial': dailyRateRial,
+        'hourlyRateRial': hourlyRateRial,
+        'baseSalaryRial': baseSalaryRial,
+        'seniorityPayRial': seniorityPayRial,
+        'housingAllowanceRial': housingAllowanceRial,
+        'foodAllowanceRial': foodAllowanceRial,
+        'overtimePayRial': overtimePayRial,
+        'nightShiftPayRial': nightShiftPayRial,
+        'holidayPayRial': holidayPayRial,
+        'missionPayRial': missionPayRial,
+        'otherEarningsRial': otherEarningsRial,
+        'grossEarningsRial': grossEarningsRial,
+        'insuranceEmployeeRial': insuranceEmployeeRial,
+        'insuranceEmployerRial': insuranceEmployerRial,
+        'insuranceBaseRial': insuranceBaseRial,
+        'taxableIncomeRial': taxableIncomeRial,
+        'taxRial': taxRial,
+        'unpaidLeaveDeductionRial': unpaidLeaveDeductionRial,
+        'otherDeductionsRial': otherDeductionsRial,
+        'netPayRial': netPayRial,
+      };
+
+  /// Tolerant parser: missing numeric fields fall back to zero.
+  factory PayrollResult.fromJson(Map<String, dynamic> json) {
+    int i(String key) => (json[key] as num?)?.round() ?? 0;
+    double d(String key) => (json[key] as num?)?.toDouble() ?? 0;
+    return PayrollResult(
+      monthKey: (json['monthKey'] as String?) ?? '',
+      ruleVersionLabel: (json['ruleVersionLabel'] as String?) ?? '',
+      computedAt:
+          DateTime.tryParse((json['computedAt'] as String?) ?? '') ??
+              DateTime(2000),
+      workedDays: i('workedDays'),
+      missionDays: i('missionDays'),
+      paidLeaveDays: i('paidLeaveDays'),
+      unpaidLeaveDays: i('unpaidLeaveDays'),
+      regularHours: d('regularHours'),
+      overtimeHours: d('overtimeHours'),
+      nightHours: d('nightHours'),
+      holidayHours: d('holidayHours'),
+      dailyRateRial: i('dailyRateRial'),
+      hourlyRateRial: i('hourlyRateRial'),
+      baseSalaryRial: i('baseSalaryRial'),
+      seniorityPayRial: i('seniorityPayRial'),
+      housingAllowanceRial: i('housingAllowanceRial'),
+      foodAllowanceRial: i('foodAllowanceRial'),
+      overtimePayRial: i('overtimePayRial'),
+      nightShiftPayRial: i('nightShiftPayRial'),
+      holidayPayRial: i('holidayPayRial'),
+      missionPayRial: i('missionPayRial'),
+      otherEarningsRial: i('otherEarningsRial'),
+      grossEarningsRial: i('grossEarningsRial'),
+      insuranceEmployeeRial: i('insuranceEmployeeRial'),
+      insuranceEmployerRial: i('insuranceEmployerRial'),
+      insuranceBaseRial: i('insuranceBaseRial'),
+      taxableIncomeRial: i('taxableIncomeRial'),
+      taxRial: i('taxRial'),
+      unpaidLeaveDeductionRial: i('unpaidLeaveDeductionRial'),
+      otherDeductionsRial: i('otherDeductionsRial'),
+      netPayRial: i('netPayRial'),
+    );
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  factory PayrollResult.decode(String source) =>
+      PayrollResult.fromJson(jsonDecode(source) as Map<String, dynamic>);
+}

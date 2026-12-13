@@ -1,0 +1,425 @@
+import 'dart:convert';
+
+/// A progressive tax bracket. All money values are in rial.
+///
+/// [upToRial] is the upper bound of the bracket (inclusive). `null` means
+/// "no limit" and must be the last bracket.
+class TaxBracket {
+  const TaxBracket({required this.upToRial, required this.rate});
+
+  final int? upToRial;
+  final double rate;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'upToRial': upToRial,
+        'rate': rate,
+      };
+
+  factory TaxBracket.fromJson(Map<String, dynamic> json) => TaxBracket(
+        upToRial: (json['upToRial'] as num?)?.round(),
+        rate: (json['rate'] as num?)?.toDouble() ?? 0,
+      );
+
+  TaxBracket copyWith({int? upToRial, double? rate, bool clearUpTo = false}) =>
+      TaxBracket(
+        upToRial: clearUpTo ? null : (upToRial ?? this.upToRial),
+        rate: rate ?? this.rate,
+      );
+
+  @override
+  bool operator ==(Object other) =>
+      other is TaxBracket && other.upToRial == upToRial && other.rate == rate;
+
+  @override
+  int get hashCode => Object.hash(upToRial, rate);
+}
+
+/// Kind of a scalar rule parameter, used to build the rules editor.
+enum ParamKind { money, percent, factor, hours, integer }
+
+/// Describes one editable scalar parameter.
+class ParamField {
+  const ParamField(this.key, this.label, this.kind, {this.hint});
+
+  final String key;
+  final String label;
+  final ParamKind kind;
+  final String? hint;
+}
+
+/// The full set of rule parameters for one law version.
+///
+/// Nothing in the app calculates money from hardcoded constants. Each value
+/// below is stored inside [LawVersion.parameters] and snapshotted into
+/// `monthly_calcs` when a month is saved.
+class LawParameters {
+  const LawParameters({
+    required this.baseMonthlySalaryRial,
+    required this.dailyDivisor,
+    required this.standardDailyHours,
+    required this.overtimeMultiplier,
+    required this.nightShiftExtraRate,
+    required this.holidayExtraRate,
+    required this.employeeInsuranceRate,
+    required this.employerInsuranceRate,
+    required this.insuranceCeilingRial,
+    required this.taxExemptionMonthlyRial,
+    required this.taxBrackets,
+    required this.missionAllowancePerDayRial,
+    required this.housingAllowanceRial,
+    required this.foodAllowanceRial,
+    required this.seniorityAnnualRate,
+    required this.seniorityYears,
+    required this.maxOvertimeHoursPerDay,
+    required this.nightShiftStartHour,
+    required this.nightShiftEndHour,
+    required this.paidLeaveDaysPerYear,
+    required this.deductUnpaidLeave,
+  });
+
+  // --- Earnings ---
+  final int baseMonthlySalaryRial;
+  final int housingAllowanceRial;
+  final int foodAllowanceRial;
+  final double seniorityAnnualRate;
+  final int seniorityYears;
+
+  // --- Hour and overtime rules ---
+  final int dailyDivisor;
+  final double standardDailyHours;
+  final double overtimeMultiplier;
+  final double nightShiftExtraRate;
+  final double holidayExtraRate;
+  final double maxOvertimeHoursPerDay;
+  final int nightShiftStartHour;
+  final int nightShiftEndHour;
+
+  // --- Insurance and tax ---
+  final double employeeInsuranceRate;
+  final double employerInsuranceRate;
+
+  /// `0` means "no ceiling".
+  final int insuranceCeilingRial;
+  final int taxExemptionMonthlyRial;
+  final List<TaxBracket> taxBrackets;
+
+  // --- Mission and leave ---
+  final int missionAllowancePerDayRial;
+  final double paidLeaveDaysPerYear;
+  final bool deductUnpaidLeave;
+
+  /// Default starting values. These are placeholders based on the Iranian
+  /// labour law structure; the owner must review them in the Rules screen.
+  factory LawParameters.initial() => const LawParameters(
+        baseMonthlySalaryRial: 120000000, // 12,000,000 toman
+        housingAllowanceRial: 9000000,
+        foodAllowanceRial: 22000000,
+        seniorityAnnualRate: 0,
+        seniorityYears: 0,
+        dailyDivisor: 30,
+        standardDailyHours: 7.33,
+        overtimeMultiplier: 1.4,
+        nightShiftExtraRate: 0.35,
+        holidayExtraRate: 0.4,
+        maxOvertimeHoursPerDay: 4,
+        nightShiftStartHour: 22,
+        nightShiftEndHour: 6,
+        employeeInsuranceRate: 0.07,
+        employerInsuranceRate: 0.23,
+        insuranceCeilingRial: 0,
+        taxExemptionMonthlyRial: 240000000,
+        taxBrackets: <TaxBracket>[
+          TaxBracket(upToRial: 400000000, rate: 0.10),
+          TaxBracket(upToRial: 600000000, rate: 0.15),
+          TaxBracket(upToRial: 800000000, rate: 0.20),
+          TaxBracket(upToRial: null, rate: 0.30),
+        ],
+        missionAllowancePerDayRial: 3000000,
+        paidLeaveDaysPerYear: 26,
+        deductUnpaidLeave: true,
+      );
+
+  static const List<ParamField> editableFields = <ParamField>[
+    ParamField('baseMonthlySalaryRial', 'حقوق پایه ماهانه', ParamKind.money),
+    ParamField('housingAllowanceRial', 'حق مسکن', ParamKind.money),
+    ParamField('foodAllowanceRial', 'بن خواربار', ParamKind.money),
+    ParamField('missionAllowancePerDayRial', 'کمک‌هزینه ماموریت (روزانه)',
+        ParamKind.money),
+    ParamField('dailyDivisor', 'مقسوم علیه روزانه (روز)', ParamKind.integer,
+        hint: 'معمولاً ۳۰ روز'),
+    ParamField('standardDailyHours', 'ساعت کاری استاندارد روزانه',
+        ParamKind.hours,
+        hint: 'معمولاً ۷.۳۳ ساعت'),
+    ParamField('overtimeMultiplier', 'ضریب اضافه‌کاری', ParamKind.factor,
+        hint: 'مثلاً ۱.۴'),
+    ParamField('nightShiftExtraRate', 'فوق‌العاده شب‌کاری',
+        ParamKind.percent),
+    ParamField('holidayExtraRate', 'فوق‌العاده کار در تعطیل',
+        ParamKind.percent),
+    ParamField('maxOvertimeHoursPerDay', 'سقف اضافه‌کاری روزانه',
+        ParamKind.hours),
+    ParamField('nightShiftStartHour', 'شروع شب‌کاری (ساعت)', ParamKind.integer),
+    ParamField('nightShiftEndHour', 'پایان شب‌کاری (ساعت)', ParamKind.integer),
+    ParamField('employeeInsuranceRate', 'بیمه سهم کارگر', ParamKind.percent),
+    ParamField('employerInsuranceRate', 'بیمه سهم کارفرما', ParamKind.percent),
+    ParamField('insuranceCeilingRial', 'سقف حق بیمه (۰ = بدون سقف)',
+        ParamKind.money),
+    ParamField('taxExemptionMonthlyRial', 'معافیت مالیاتی ماهانه',
+        ParamKind.money),
+    ParamField('seniorityAnnualRate', 'نرخ سنوات سالانه', ParamKind.percent),
+    ParamField('seniorityYears', 'سابقه (سال)', ParamKind.integer),
+    ParamField('paidLeaveDaysPerYear', 'مرخصی با حقوق سالانه (روز)',
+        ParamKind.integer),
+  ];
+
+  /// Reads a scalar parameter by its [ParamField.key].
+  num readScalar(String key) {
+    switch (key) {
+      case 'baseMonthlySalaryRial':
+        return baseMonthlySalaryRial;
+      case 'housingAllowanceRial':
+        return housingAllowanceRial;
+      case 'foodAllowanceRial':
+        return foodAllowanceRial;
+      case 'missionAllowancePerDayRial':
+        return missionAllowancePerDayRial;
+      case 'dailyDivisor':
+        return dailyDivisor;
+      case 'standardDailyHours':
+        return standardDailyHours;
+      case 'overtimeMultiplier':
+        return overtimeMultiplier;
+      case 'nightShiftExtraRate':
+        return nightShiftExtraRate;
+      case 'holidayExtraRate':
+        return holidayExtraRate;
+      case 'maxOvertimeHoursPerDay':
+        return maxOvertimeHoursPerDay;
+      case 'nightShiftStartHour':
+        return nightShiftStartHour;
+      case 'nightShiftEndHour':
+        return nightShiftEndHour;
+      case 'employeeInsuranceRate':
+        return employeeInsuranceRate;
+      case 'employerInsuranceRate':
+        return employerInsuranceRate;
+      case 'insuranceCeilingRial':
+        return insuranceCeilingRial;
+      case 'taxExemptionMonthlyRial':
+        return taxExemptionMonthlyRial;
+      case 'seniorityAnnualRate':
+        return seniorityAnnualRate;
+      case 'seniorityYears':
+        return seniorityYears;
+      case 'paidLeaveDaysPerYear':
+        return paidLeaveDaysPerYear;
+      default:
+        return 0;
+    }
+  }
+
+  /// Returns a copy with the scalar [key] replaced.
+  LawParameters withScalar(String key, num value) {
+    switch (key) {
+      case 'baseMonthlySalaryRial':
+        return copyWith(baseMonthlySalaryRial: value.round());
+      case 'housingAllowanceRial':
+        return copyWith(housingAllowanceRial: value.round());
+      case 'foodAllowanceRial':
+        return copyWith(foodAllowanceRial: value.round());
+      case 'missionAllowancePerDayRial':
+        return copyWith(missionAllowancePerDayRial: value.round());
+      case 'dailyDivisor':
+        return copyWith(dailyDivisor: value.round());
+      case 'standardDailyHours':
+        return copyWith(standardDailyHours: value.toDouble());
+      case 'overtimeMultiplier':
+        return copyWith(overtimeMultiplier: value.toDouble());
+      case 'nightShiftExtraRate':
+        return copyWith(nightShiftExtraRate: value.toDouble());
+      case 'holidayExtraRate':
+        return copyWith(holidayExtraRate: value.toDouble());
+      case 'maxOvertimeHoursPerDay':
+        return copyWith(maxOvertimeHoursPerDay: value.toDouble());
+      case 'nightShiftStartHour':
+        return copyWith(nightShiftStartHour: value.round());
+      case 'nightShiftEndHour':
+        return copyWith(nightShiftEndHour: value.round());
+      case 'employeeInsuranceRate':
+        return copyWith(employeeInsuranceRate: value.toDouble());
+      case 'employerInsuranceRate':
+        return copyWith(employerInsuranceRate: value.toDouble());
+      case 'insuranceCeilingRial':
+        return copyWith(insuranceCeilingRial: value.round());
+      case 'taxExemptionMonthlyRial':
+        return copyWith(taxExemptionMonthlyRial: value.round());
+      case 'seniorityAnnualRate':
+        return copyWith(seniorityAnnualRate: value.toDouble());
+      case 'seniorityYears':
+        return copyWith(seniorityYears: value.round());
+      case 'paidLeaveDaysPerYear':
+        return copyWith(paidLeaveDaysPerYear: value.round());
+      default:
+        return this;
+    }
+  }
+
+  LawParameters copyWith({
+    int? baseMonthlySalaryRial,
+    int? housingAllowanceRial,
+    int? foodAllowanceRial,
+    double? seniorityAnnualRate,
+    int? seniorityYears,
+    int? dailyDivisor,
+    double? standardDailyHours,
+    double? overtimeMultiplier,
+    double? nightShiftExtraRate,
+    double? holidayExtraRate,
+    double? maxOvertimeHoursPerDay,
+    int? nightShiftStartHour,
+    int? nightShiftEndHour,
+    double? employeeInsuranceRate,
+    double? employerInsuranceRate,
+    int? insuranceCeilingRial,
+    int? taxExemptionMonthlyRial,
+    List<TaxBracket>? taxBrackets,
+    int? missionAllowancePerDayRial,
+    double? paidLeaveDaysPerYear,
+    bool? deductUnpaidLeave,
+  }) =>
+      LawParameters(
+        baseMonthlySalaryRial:
+            baseMonthlySalaryRial ?? this.baseMonthlySalaryRial,
+        housingAllowanceRial: housingAllowanceRial ?? this.housingAllowanceRial,
+        foodAllowanceRial: foodAllowanceRial ?? this.foodAllowanceRial,
+        seniorityAnnualRate: seniorityAnnualRate ?? this.seniorityAnnualRate,
+        seniorityYears: seniorityYears ?? this.seniorityYears,
+        dailyDivisor: dailyDivisor ?? this.dailyDivisor,
+        standardDailyHours: standardDailyHours ?? this.standardDailyHours,
+        overtimeMultiplier: overtimeMultiplier ?? this.overtimeMultiplier,
+        nightShiftExtraRate: nightShiftExtraRate ?? this.nightShiftExtraRate,
+        holidayExtraRate: holidayExtraRate ?? this.holidayExtraRate,
+        maxOvertimeHoursPerDay:
+            maxOvertimeHoursPerDay ?? this.maxOvertimeHoursPerDay,
+        nightShiftStartHour: nightShiftStartHour ?? this.nightShiftStartHour,
+        nightShiftEndHour: nightShiftEndHour ?? this.nightShiftEndHour,
+        employeeInsuranceRate:
+            employeeInsuranceRate ?? this.employeeInsuranceRate,
+        employerInsuranceRate:
+            employerInsuranceRate ?? this.employerInsuranceRate,
+        insuranceCeilingRial: insuranceCeilingRial ?? this.insuranceCeilingRial,
+        taxExemptionMonthlyRial:
+            taxExemptionMonthlyRial ?? this.taxExemptionMonthlyRial,
+        taxBrackets: taxBrackets ?? this.taxBrackets,
+        missionAllowancePerDayRial:
+            missionAllowancePerDayRial ?? this.missionAllowancePerDayRial,
+        paidLeaveDaysPerYear:
+            paidLeaveDaysPerYear ?? this.paidLeaveDaysPerYear,
+        deductUnpaidLeave: deductUnpaidLeave ?? this.deductUnpaidLeave,
+      );
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'baseMonthlySalaryRial': baseMonthlySalaryRial,
+        'housingAllowanceRial': housingAllowanceRial,
+        'foodAllowanceRial': foodAllowanceRial,
+        'seniorityAnnualRate': seniorityAnnualRate,
+        'seniorityYears': seniorityYears,
+        'dailyDivisor': dailyDivisor,
+        'standardDailyHours': standardDailyHours,
+        'overtimeMultiplier': overtimeMultiplier,
+        'nightShiftExtraRate': nightShiftExtraRate,
+        'holidayExtraRate': holidayExtraRate,
+        'maxOvertimeHoursPerDay': maxOvertimeHoursPerDay,
+        'nightShiftStartHour': nightShiftStartHour,
+        'nightShiftEndHour': nightShiftEndHour,
+        'employeeInsuranceRate': employeeInsuranceRate,
+        'employerInsuranceRate': employerInsuranceRate,
+        'insuranceCeilingRial': insuranceCeilingRial,
+        'taxExemptionMonthlyRial': taxExemptionMonthlyRial,
+        'taxBrackets':
+            taxBrackets.map((TaxBracket b) => b.toJson()).toList(),
+        'missionAllowancePerDayRial': missionAllowancePerDayRial,
+        'paidLeaveDaysPerYear': paidLeaveDaysPerYear,
+        'deductUnpaidLeave': deductUnpaidLeave,
+      };
+
+  factory LawParameters.fromJson(Map<String, dynamic> json) {
+    final LawParameters fallback = LawParameters.initial();
+    final List<dynamic> rawBrackets =
+        (json['taxBrackets'] as List<dynamic>?) ?? const <dynamic>[];
+    final List<TaxBracket> brackets = rawBrackets
+        .whereType<Map<dynamic, dynamic>>()
+        .map((Map<dynamic, dynamic> e) =>
+            TaxBracket.fromJson(Map<String, dynamic>.from(e)))
+        .toList();
+    return LawParameters(
+      baseMonthlySalaryRial: (json['baseMonthlySalaryRial'] as num?)?.round() ??
+          fallback.baseMonthlySalaryRial,
+      housingAllowanceRial: (json['housingAllowanceRial'] as num?)?.round() ??
+          fallback.housingAllowanceRial,
+      foodAllowanceRial: (json['foodAllowanceRial'] as num?)?.round() ??
+          fallback.foodAllowanceRial,
+      seniorityAnnualRate: (json['seniorityAnnualRate'] as num?)?.toDouble() ??
+          fallback.seniorityAnnualRate,
+      seniorityYears:
+          (json['seniorityYears'] as num?)?.round() ?? fallback.seniorityYears,
+      dailyDivisor:
+          (json['dailyDivisor'] as num?)?.round() ?? fallback.dailyDivisor,
+      standardDailyHours: (json['standardDailyHours'] as num?)?.toDouble() ??
+          fallback.standardDailyHours,
+      overtimeMultiplier: (json['overtimeMultiplier'] as num?)?.toDouble() ??
+          fallback.overtimeMultiplier,
+      nightShiftExtraRate: (json['nightShiftExtraRate'] as num?)?.toDouble() ??
+          fallback.nightShiftExtraRate,
+      holidayExtraRate: (json['holidayExtraRate'] as num?)?.toDouble() ??
+          fallback.holidayExtraRate,
+      maxOvertimeHoursPerDay:
+          (json['maxOvertimeHoursPerDay'] as num?)?.toDouble() ??
+              fallback.maxOvertimeHoursPerDay,
+      nightShiftStartHour: (json['nightShiftStartHour'] as num?)?.round() ??
+          fallback.nightShiftStartHour,
+      nightShiftEndHour: (json['nightShiftEndHour'] as num?)?.round() ??
+          fallback.nightShiftEndHour,
+      employeeInsuranceRate:
+          (json['employeeInsuranceRate'] as num?)?.toDouble() ??
+              fallback.employeeInsuranceRate,
+      employerInsuranceRate:
+          (json['employerInsuranceRate'] as num?)?.toDouble() ??
+              fallback.employerInsuranceRate,
+      insuranceCeilingRial: (json['insuranceCeilingRial'] as num?)?.round() ??
+          fallback.insuranceCeilingRial,
+      taxExemptionMonthlyRial:
+          (json['taxExemptionMonthlyRial'] as num?)?.round() ??
+              fallback.taxExemptionMonthlyRial,
+      taxBrackets: brackets.isEmpty ? fallback.taxBrackets : brackets,
+      missionAllowancePerDayRial:
+          (json['missionAllowancePerDayRial'] as num?)?.round() ??
+              fallback.missionAllowancePerDayRial,
+      paidLeaveDaysPerYear: (json['paidLeaveDaysPerYear'] as num?)?.toDouble() ??
+          fallback.paidLeaveDaysPerYear,
+      deductUnpaidLeave:
+          json['deductUnpaidLeave'] as bool? ?? fallback.deductUnpaidLeave,
+    );
+  }
+
+  String encode() => jsonEncode(toJson());
+
+  factory LawParameters.decode(String source) =>
+      LawParameters.fromJson(jsonDecode(source) as Map<String, dynamic>);
+
+  /// Sanity check used by the rules screen.
+  List<String> validate() {
+    final List<String> errors = <String>[];
+    if (baseMonthlySalaryRial <= 0) errors.add('حقوق پایه باید بزرگ‌تر از صفر باشد.');
+    if (dailyDivisor <= 0) errors.add('مقسوم علیه روزانه باید بزرگ‌تر از صفر باشد.');
+    if (standardDailyHours <= 0) {
+      errors.add('ساعت کاری استاندارد باید بزرگ‌تر از صفر باشد.');
+    }
+    if (overtimeMultiplier < 0) errors.add('ضریب اضافه‌کاری منفی است.');
+    if (employeeInsuranceRate < 0 || employeeInsuranceRate > 1) {
+      errors.add('نرخ بیمه کارگر باید بین ۰ و ۱۰۰ درصد باشد.');
+    }
+    if (taxBrackets.isEmpty) errors.add('حداقل یک پله مالیاتی لازم است.');
+    return errors;
+  }
+}

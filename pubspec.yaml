@@ -1,0 +1,53 @@
+name: time_personeli
+description: "ثبت کارکرد، ماموریت و محاسبه حقوق بر اساس قانون کار ایران - کاملاً آفلاین"
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.9.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+
+  # State management (lightweight)
+  flutter_riverpod: ^2.6.1
+
+  # Local storage (single SQLite file)
+  sqflite: ^2.4.1
+  sqflite_common_ffi: ^2.3.4
+  path: ^1.9.0
+  path_provider: ^2.1.4
+
+  # Jalali calendar
+  shamsi_date: ^1.0.0
+  persian_datetime_picker: ^3.1.0
+
+  # Output
+  pdf: ^3.11.1
+  printing: ^5.13.4
+  excel: ^4.0.6
+
+  # Backup / files
+  archive: ^3.6.1
+  file_picker: ^8.1.7
+  share_plus: ^10.1.2
+  cross_file: ^0.3.4
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^5.0.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/fonts/
+  fonts:
+    - family: Vazirmatn
+      fonts:
+        - asset: assets/fonts/Vazirmatn-Regular.ttf
+        - asset: assets/fonts/Vazirmatn-Bold.ttf
+          weight: 700
