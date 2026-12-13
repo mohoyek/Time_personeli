@@ -1,0 +1,294 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:time_personeli/core/format.dart';
+import 'package:time_personeli/models/jalali_month.dart';
+import 'package:time_personeli/models/law_parameters.dart';
+import 'package:time_personeli/models/mission.dart';
+import 'package:time_personeli/models/monthly_calc.dart';
+import 'package:time_personeli/models/payroll_result.dart';
+import 'package:time_personeli/models/work_day.dart';
+import 'package:time_personeli/services/payroll_service.dart';
+
+/// The engine is pure Dart, so these tests pin every formula to the rial.
+void main() {
+  const PayrollService service = PayrollService();
+  final JalaliMonth month = JalaliMonth(1404, 9);
+  final List<DateTime> days = month.days;
+
+  LawParameters baseParameters() => LawParameters.initial().copyWith(
+        baseMonthlySalaryRial: 120000000,
+        housingAllowanceRial: 9000000,
+        foodAllowanceRial: 22000000,
+        dailyDivisor: 30,
+        standardDailyHours: 8,
+        overtimeMultiplier: 1.4,
+        nightShiftExtraRate: 0.35,
+        holidayExtraRate: 0.4,
+        employeeInsuranceRate: 0.07,
+        employerInsuranceRate: 0.23,
+        insuranceCeilingRial: 0,
+        taxExemptionMonthlyRial: 0,
+        seniorityAnnualRate: 0,
+        seniorityYears: 0,
+        missionAllowancePerDayRial: 3000000,
+        taxBrackets: const <TaxBracket>[
+          TaxBracket(upToRial: 100000000, rate: 0.10),
+          TaxBracket(upToRial: null, rate: 0.20),
+        ],
+      );
+
+  WorkDay day(
+    int index, {
+    double regular = 0,
+    double overtime = 0,
+    double night = 0,
+    bool holiday = false,
+    LeaveType? leave,
+    int? missionId,
+  }) =>
+      WorkDay(
+        date: days[index],
+        regularHours: regular,
+        overtimeHours: overtime,
+        nightHours: night,
+        isHoliday: holiday,
+        leaveType: leave,
+        missionId: missionId,
+        updatedAt: DateTime(2025, 1, 1),
+      );
+
+  test('computes overtime, night, holiday, insurance and tax to the rial', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[
+        day(1, regular: 8, overtime: 6, night: 4),
+        day(2, regular: 8, overtime: 4, night: 2, holiday: true),
+        day(3, leave: LeaveType.paid),
+      ],
+      missions: <Mission>[
+        Mission(
+          startDate: days[5],
+          endDate: days[6],
+          destination: 'شیراز',
+          createdAt: DateTime(2025, 1, 1),
+        ),
+      ],
+      computedAt: DateTime(2025, 1, 1),
+    );
+
+    // daily = 120,000,000 / 30 = 4,000,000; hourly = 4,000,000 / 8 = 500,000
+    expect(result.dailyRateRial, 4000000);
+    expect(result.hourlyRateRial, 500000);
+    expect(result.regularHours, 16);
+    expect(result.overtimeHours, 10);
+    expect(result.nightHours, 6);
+    expect(result.holidayHours, 8);
+    expect(result.workedDays, 2);
+    expect(result.paidLeaveDays, 1);
+    expect(result.missionDays, 2);
+
+    expect(result.overtimePayRial, 7000000); // 10 * 500,000 * 1.4
+    expect(result.nightShiftPayRial, 1050000); // 6 * 500,000 * 0.35
+    expect(result.holidayPayRial, 1600000); // 8 * 500,000 * 0.4
+    expect(result.missionPayRial, 6000000); // 2 * 3,000,000
+
+    expect(result.grossEarningsRial, 166650000);
+    expect(result.insuranceBaseRial, 160650000); // mission is not insurable
+    expect(result.insuranceEmployeeRial, 11245500);
+    expect(result.insuranceEmployerRial, 36949500);
+    expect(result.taxableIncomeRial, 155404500);
+    expect(result.taxRial, 21080900);
+    expect(result.netPayRial, 134323600);
+  });
+
+  test('leave and mission on the same day: mission wins', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[
+        day(0, leave: LeaveType.unpaid),
+        day(1, leave: LeaveType.paid),
+      ],
+      missions: <Mission>[
+        Mission(
+          startDate: days[1],
+          endDate: days[1],
+          destination: 'اصفهان',
+          createdAt: DateTime(2025, 1, 1),
+        ),
+      ],
+    );
+
+    expect(result.missionDays, 1);
+    expect(result.paidLeaveDays, 0);
+    expect(result.unpaidLeaveDays, 1);
+    // The unpaid day is not a mission day, so one daily rate is deducted.
+    expect(result.unpaidLeaveDeductionRial, 4000000);
+    expect(result.missionPayRial, 3000000);
+  });
+
+  test('mission allowance overrides the rule parameter', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: <Mission>[
+        Mission(
+          startDate: days[10],
+          endDate: days[12],
+          destination: 'تبریز',
+          allowancePerDayRial: 5000000,
+          createdAt: DateTime(2025, 1, 1),
+        ),
+      ],
+    );
+
+    expect(result.missionDays, 3);
+    expect(result.missionPayRial, 15000000);
+  });
+
+  test('mission days are clipped to the month', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: <Mission>[
+        Mission(
+          // Starts in the previous month, ends on day 2 of this month.
+          startDate: JalaliMonth(1404, 8).lastDay,
+          endDate: days[1],
+          destination: 'مشهد',
+          allowancePerDayRial: 1000000,
+          createdAt: DateTime(2025, 1, 1),
+        ),
+      ],
+    );
+
+    expect(result.missionDays, 2);
+    expect(result.missionPayRial, 2000000);
+  });
+
+  test('insurance ceiling caps the insurance base', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters().copyWith(insuranceCeilingRial: 50000000),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    expect(result.insuranceBaseRial, 50000000);
+    expect(result.insuranceEmployeeRial, 3500000);
+    expect(result.insuranceEmployerRial, 11500000);
+  });
+
+  test('a rule change never alters an already saved month', () {
+    final LawParameters original = baseParameters();
+    final List<WorkDay> workDays = <WorkDay>[
+      day(1, regular: 8, overtime: 8),
+    ];
+    final PayrollResult first = service.calculate(
+      month: month,
+      parameters: original,
+      ruleVersionLabel: 'نسخه ۱',
+      workDays: workDays,
+      missions: const <Mission>[],
+      computedAt: DateTime(2025, 1, 1),
+    );
+    final MonthlyCalc saved = MonthlyCalc(
+      monthKey: month.key,
+      monthStart: month.firstDay,
+      lawVersionId: 1,
+      lawVersionLabel: 'نسخه ۱',
+      parameters: original,
+      result: first,
+      computedAt: first.computedAt,
+    );
+
+    // Overtime multiplier is edited after the month was saved.
+    final LawParameters changed =
+        original.copyWith(overtimeMultiplier: 2.0);
+    final PayrollResult second = service.calculate(
+      month: month,
+      parameters: changed,
+      ruleVersionLabel: 'نسخه ۲',
+      workDays: workDays,
+      missions: const <Mission>[],
+    );
+    expect(second.overtimePayRial, isNot(first.overtimePayRial));
+
+    // The stored snapshot still returns the original numbers and rules.
+    final MonthlyCalc restored = MonthlyCalc.fromDbMap(saved.toDbMap());
+    expect(restored.parameters.overtimeMultiplier, 1.4);
+    expect(restored.result.netPayRial, first.netPayRial);
+    expect(restored.result.overtimePayRial, first.overtimePayRial);
+    expect(restored.result.ruleVersionLabel, 'نسخه ۱');
+  });
+
+  test('payroll result survives a JSON round trip', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtime: 2, night: 1)],
+      missions: const <Mission>[],
+    );
+    final PayrollResult copy = PayrollResult.decode(result.encode());
+
+    expect(copy.netPayRial, result.netPayRial);
+    expect(copy.grossEarningsRial, result.grossEarningsRial);
+    expect(copy.overtimeHours, result.overtimeHours);
+    expect(copy.computedAt, result.computedAt);
+  });
+
+  test('tax brackets are applied progressively and clamped at zero', () {
+    final LawParameters params = baseParameters().copyWith(
+      taxExemptionMonthlyRial: 0,
+      taxBrackets: const <TaxBracket>[
+        TaxBracket(upToRial: 10000000, rate: 0.10),
+        TaxBracket(upToRial: 20000000, rate: 0.15),
+        TaxBracket(upToRial: null, rate: 0.20),
+      ],
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    final int taxable = result.taxableIncomeRial;
+    expect(taxable, greaterThan(20000000));
+    // 10% of 10M + 15% of 10M + 20% of the rest.
+    final int expected = 1000000 + 1500000 + ((taxable - 20000000) * 0.2).round();
+    expect(result.taxRial, expected);
+  });
+
+  test('Jalali month keys, lengths and weekday index are stable', () {
+    expect(JalaliMonth(1404, 9).key, '1404-09');
+    expect(JalaliMonth.parse('1404-09'), const JalaliMonth(1404, 9));
+    expect(JalaliMonth(1404, 1).length, 31);
+    expect(JalaliMonth(1404, 7).length, 30);
+    expect(JalaliMonth(1404, 12).length, inInclusiveRange(29, 30));
+    expect(JalaliMonth(1404, 12).addMonths(1), const JalaliMonth(1405, 1));
+    expect(JalaliMonth(1404, 1).addMonths(-1), const JalaliMonth(1403, 12));
+
+    // 2025-03-21 is Nowruz 1404 (Friday), so the Persian week index is 6.
+    final DateTime nowruz = DateTime(2025, 3, 21);
+    expect(persianWeekdayIndex(nowruz), 6);
+    expect(formatWeekday(nowruz), 'جمعه');
+    expect(persianWeekdayIndex(DateTime(2025, 3, 22)), 0); // شنبه
+  });
+
+  test('dates round trip through the database key format', () {
+    final DateTime date = DateTime(2025, 12, 4);
+    expect(dateKey(date), '2025-12-04');
+    expect(parseDateKey('2025-12-04'), date);
+    expect(parseDateKey('bad'), isNull);
+  });
+}
