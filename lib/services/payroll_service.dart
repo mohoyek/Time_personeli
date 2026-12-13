@@ -1,0 +1,213 @@
+import '../core/format.dart';
+import '../models/jalali_month.dart';
+import '../models/law_parameters.dart';
+import '../models/mission.dart';
+import '../models/payroll_result.dart';
+import '../models/work_day.dart';
+
+/// Pure payroll engine.
+///
+/// This class has no database, Flutter or file access. Its only inputs are a
+/// rule snapshot, the work days and the missions of one Jalali month. That
+/// keeps it testable and lets phase 2 (payslip) reuse it unchanged.
+///
+/// All formulas read their constants from [LawParameters]. The layout is:
+///
+/// * dailyRate  = baseSalary / dailyDivisor
+/// * hourlyRate = dailyRate / standardDailyHours
+/// * overtime   = overtimeHours * hourlyRate * overtimeMultiplier
+/// * night      = nightHours * hourlyRate * nightShiftExtraRate
+/// * holiday    = holidayRegularHours * hourlyRate * holidayExtraRate
+/// * mission    = missionDays * per-day allowance
+/// * insurance  = (gross - mission pay) * rate, capped when a ceiling is set
+/// * tax        = progressive brackets on (gross - insurance - exemption)
+class PayrollService {
+  const PayrollService();
+
+  PayrollResult calculate({
+    required JalaliMonth month,
+    required LawParameters parameters,
+    required List<WorkDay> workDays,
+    required List<Mission> missions,
+    required String ruleVersionLabel,
+    DateTime? computedAt,
+  }) {
+    final List<WorkDay> days = workDays
+        .where((WorkDay d) => month.contains(d.date))
+        .toList(growable: false);
+
+    // --- Hour totals -----------------------------------------------------
+    double regularHours = 0;
+    double overtimeHours = 0;
+    double nightHours = 0;
+    double holidayRegularHours = 0;
+    int workedDays = 0;
+    int paidLeaveDays = 0;
+    int unpaidLeaveDays = 0;
+
+    for (final WorkDay day in days) {
+      regularHours += day.regularHours;
+      overtimeHours += day.overtimeHours;
+      nightHours += day.nightHours;
+      if (day.regularHours > 0 || day.overtimeHours > 0) workedDays += 1;
+      if (day.isHoliday) holidayRegularHours += day.regularHours;
+
+      final bool onMission = _isOnMission(day, missions);
+      if (onMission) continue;
+      if (day.leaveType == LeaveType.paid || day.leaveType == LeaveType.sick) {
+        paidLeaveDays += 1;
+      } else if (day.leaveType == LeaveType.unpaid) {
+        unpaidLeaveDays += 1;
+      }
+    }
+
+    // --- Rates -----------------------------------------------------------
+    final int divisor = parameters.dailyDivisor > 0 ? parameters.dailyDivisor : 30;
+    final double standardHours = parameters.standardDailyHours > 0
+        ? parameters.standardDailyHours
+        : 7.33;
+    final double dailyRate = parameters.baseMonthlySalaryRial / divisor;
+    final double hourlyRate = dailyRate / standardHours;
+
+    // --- Mission days (clipped to this month) ---------------------------
+    final Set<String> missionDateKeys = <String>{};
+    int missionDays = 0;
+    double missionPay = 0;
+    final int fallbackAllowance = parameters.missionAllowancePerDayRial;
+
+    for (final Mission mission in missions) {
+      for (final DateTime day in month.days) {
+        if (!mission.covers(day)) continue;
+        final String key = dateKey(day);
+        if (!missionDateKeys.add(key)) continue;
+        missionDays += 1;
+        missionPay += (mission.allowancePerDayRial ?? fallbackAllowance).toDouble();
+      }
+    }
+
+    // Days linked to a mission id without a stored mission record still count.
+    for (final WorkDay day in days) {
+      if (day.missionId == null) continue;
+      final String key = dateKey(day.date);
+      if (!missionDateKeys.add(key)) continue;
+      missionDays += 1;
+      missionPay += fallbackAllowance;
+    }
+
+    // --- Earnings --------------------------------------------------------
+    final int baseSalary = parameters.baseMonthlySalaryRial;
+    final int seniorityPay =
+        (baseSalary * parameters.seniorityAnnualRate * parameters.seniorityYears)
+            .round();
+    final int overtimePay =
+        (overtimeHours * hourlyRate * parameters.overtimeMultiplier).round();
+    final int nightShiftPay =
+        (nightHours * hourlyRate * parameters.nightShiftExtraRate).round();
+    final int holidayPay =
+        (holidayRegularHours * hourlyRate * parameters.holidayExtraRate).round();
+
+    final int grossEarnings = baseSalary +
+        seniorityPay +
+        parameters.housingAllowanceRial +
+        parameters.foodAllowanceRial +
+        overtimePay +
+        nightShiftPay +
+        holidayPay +
+        missionPay.round();
+
+    // --- Insurance -------------------------------------------------------
+    // Mission allowance is not insurance-bearing by default.
+    final int rawInsuranceBase = grossEarnings - missionPay.round();
+    final int insuranceBase = parameters.insuranceCeilingRial > 0 &&
+            rawInsuranceBase > parameters.insuranceCeilingRial
+        ? parameters.insuranceCeilingRial
+        : (rawInsuranceBase < 0 ? 0 : rawInsuranceBase);
+    final int insuranceEmployee =
+        (insuranceBase * parameters.employeeInsuranceRate).round();
+    final int insuranceEmployer =
+        (insuranceBase * parameters.employerInsuranceRate).round();
+
+    // --- Tax -------------------------------------------------------------
+    final int taxableBeforeExemption = grossEarnings - insuranceEmployee;
+    final int taxable = (taxableBeforeExemption -
+            parameters.taxExemptionMonthlyRial) <
+        0
+        ? 0
+        : taxableBeforeExemption - parameters.taxExemptionMonthlyRial;
+    final int tax = _progressiveTax(taxable, parameters.taxBrackets);
+
+    // --- Unpaid leave and net -------------------------------------------
+    final int unpaidDeduction = parameters.deductUnpaidLeave
+        ? (unpaidLeaveDays * dailyRate).round()
+        : 0;
+    final int totalDeductions = insuranceEmployee + tax + unpaidDeduction;
+    final int netPay = grossEarnings - totalDeductions;
+
+    return PayrollResult(
+      monthKey: month.key,
+      ruleVersionLabel: ruleVersionLabel,
+      computedAt: computedAt ?? DateTime.now(),
+      workedDays: workedDays,
+      missionDays: missionDays,
+      paidLeaveDays: paidLeaveDays,
+      unpaidLeaveDays: unpaidLeaveDays,
+      regularHours: _round2(regularHours),
+      overtimeHours: _round2(overtimeHours),
+      nightHours: _round2(nightHours),
+      holidayHours: _round2(holidayRegularHours),
+      dailyRateRial: dailyRate.round(),
+      hourlyRateRial: hourlyRate.round(),
+      baseSalaryRial: baseSalary,
+      seniorityPayRial: seniorityPay,
+      housingAllowanceRial: parameters.housingAllowanceRial,
+      foodAllowanceRial: parameters.foodAllowanceRial,
+      overtimePayRial: overtimePay,
+      nightShiftPayRial: nightShiftPay,
+      holidayPayRial: holidayPay,
+      missionPayRial: missionPay.round(),
+      otherEarningsRial: 0,
+      grossEarningsRial: grossEarnings,
+      insuranceEmployeeRial: insuranceEmployee,
+      insuranceEmployerRial: insuranceEmployer,
+      insuranceBaseRial: insuranceBase,
+      taxableIncomeRial: taxable,
+      taxRial: tax,
+      unpaidLeaveDeductionRial: unpaidDeduction,
+      otherDeductionsRial: 0,
+      netPayRial: netPay,
+    );
+  }
+
+  bool _isOnMission(WorkDay day, List<Mission> missions) {
+    if (day.missionId != null) return true;
+    for (final Mission mission in missions) {
+      if (mission.covers(day.date)) return true;
+    }
+    return false;
+  }
+
+  /// Applies the brackets in order. The last bracket usually has no upper
+  /// bound. Brackets are sorted by `upToRial` (null last) for safety.
+  int _progressiveTax(int taxable, List<TaxBracket> brackets) {
+    if (taxable <= 0 || brackets.isEmpty) return 0;
+    final List<TaxBracket> sorted = List<TaxBracket>.from(brackets)
+      ..sort((TaxBracket a, TaxBracket b) {
+        if (a.upToRial == null) return 1;
+        if (b.upToRial == null) return -1;
+        return a.upToRial!.compareTo(b.upToRial!);
+      });
+    double tax = 0;
+    int lower = 0;
+    for (final TaxBracket bracket in sorted) {
+      final int upper = bracket.upToRial ?? taxable;
+      if (taxable <= lower) break;
+      final int slice = (upper < taxable ? upper : taxable) - lower;
+      if (slice > 0) tax += slice * bracket.rate;
+      lower = upper;
+      if (bracket.upToRial == null) break;
+    }
+    return tax.round();
+  }
+
+  double _round2(double value) => (value * 100).roundToDouble() / 100;
+}

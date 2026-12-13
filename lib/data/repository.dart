@@ -1,0 +1,319 @@
+import 'package:sqflite/sqflite.dart';
+
+import '../core/app_info.dart';
+import '../core/format.dart';
+import '../models/app_settings.dart';
+import '../models/jalali_month.dart';
+import '../models/law_parameters.dart';
+import '../models/law_version.dart';
+import '../models/mission.dart';
+import '../models/monthly_calc.dart';
+import '../models/payroll_result.dart';
+import '../models/work_day.dart';
+import 'app_database.dart';
+
+/// All database reads and writes live here. Screens never build SQL.
+class Repository {
+  Repository(this.appDatabase);
+
+  final AppDatabase appDatabase;
+
+  Database get db => appDatabase.db;
+
+  // ---------------------------------------------------------------------
+  // Settings
+  // ---------------------------------------------------------------------
+
+  Future<AppSettings> loadSettings() async {
+    final List<Map<String, Object?>> rows = await db.query('settings');
+    final Map<String, String> map = <String, String>{};
+    for (final Map<String, Object?> row in rows) {
+      final String? key = row['key'] as String?;
+      if (key == null) continue;
+      map[key] = (row['value'] as String?) ?? '';
+    }
+    return AppSettings.fromKeyValue(map);
+  }
+
+  Future<void> saveSettings(AppSettings settings) async {
+    final Map<String, String> values = settings.toKeyValue();
+    await db.transaction((Transaction txn) async {
+      for (final MapEntry<String, String> entry in values.entries) {
+        await txn.insert(
+          'settings',
+          <String, Object?>{'key': entry.key, 'value': entry.value},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Law versions
+  // ---------------------------------------------------------------------
+
+  Future<List<LawVersion>> lawVersions() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'law_versions',
+      orderBy: 'effective_from DESC, id DESC',
+    );
+    return rows.map(LawVersion.fromDbMap).toList(growable: false);
+  }
+
+  Future<LawVersion?> latestLawVersion() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'law_versions',
+      orderBy: 'effective_from DESC, id DESC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return LawVersion.fromDbMap(rows.first);
+  }
+
+  /// Latest version whose `effective_from` is on or before [date].
+  Future<LawVersion?> lawVersionEffectiveAt(DateTime date) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'law_versions',
+      where: 'effective_from <= ?',
+      whereArgs: <Object?>[dateKey(date)],
+      orderBy: 'effective_from DESC, id DESC',
+      limit: 1,
+    );
+    if (rows.isNotEmpty) return LawVersion.fromDbMap(rows.first);
+    // Fall back to the oldest version so a month before the first effective
+    // date can still be calculated.
+    final List<Map<String, Object?>> any = await db.query(
+      'law_versions',
+      orderBy: 'effective_from ASC, id ASC',
+      limit: 1,
+    );
+    if (any.isEmpty) return null;
+    return LawVersion.fromDbMap(any.first);
+  }
+
+  Future<int> insertLawVersion(LawVersion version) async {
+    return db.insert('law_versions', version.copyWith(id: null).toDbMap());
+  }
+
+  /// Creates the first rule set on a fresh install.
+  Future<void> ensureSeedData() async {
+    final int count = Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM law_versions'),
+        ) ??
+        0;
+    if (count > 0) return;
+    final JalaliMonth now = JalaliMonth.current();
+    final DateTime effectiveFrom = DateTime(
+      JalaliMonth(now.year, 1).firstDay.year,
+      JalaliMonth(now.year, 1).firstDay.month,
+      1,
+    );
+    await insertLawVersion(
+      LawVersion(
+        label: 'قانون کار ${now.year}',
+        effectiveFrom: effectiveFrom,
+        parameters: LawParameters.initial(),
+        note: 'نسخه پیش‌فرض؛ مقادیر را در بخش قوانین بازبینی کنید.',
+        createdAt: DateTime.now(),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Work days
+  // ---------------------------------------------------------------------
+
+  Future<List<WorkDay>> workDaysBetween(DateTime from, DateTime to) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'work_days',
+      where: 'date >= ? AND date <= ?',
+      whereArgs: <Object?>[dateKey(from), dateKey(to)],
+      orderBy: 'date ASC',
+    );
+    return rows.map(WorkDay.fromDbMap).toList(growable: false);
+  }
+
+  Future<WorkDay?> workDayOn(DateTime date) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'work_days',
+      where: 'date = ?',
+      whereArgs: <Object?>[dateKey(date)],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return WorkDay.fromDbMap(rows.first);
+  }
+
+  /// Inserts or replaces the row for one day (date is unique).
+  Future<void> upsertWorkDay(WorkDay day) async {
+    final Map<String, Object?> values = day.copyWith(id: null).toDbMap()
+      ..remove('id');
+    final WorkDay? existing = await workDayOn(day.date);
+    if (existing?.id != null) {
+      await db.update(
+        'work_days',
+        values,
+        where: 'id = ?',
+        whereArgs: <Object?>[existing!.id],
+      );
+    } else {
+      await db.insert(
+        'work_days',
+        values,
+        conflictAlgorithm: ConflictAlgorithm.replace,
+      );
+    }
+  }
+
+  Future<void> deleteWorkDay(DateTime date) async {
+    await db.delete(
+      'work_days',
+      where: 'date = ?',
+      whereArgs: <Object?>[dateKey(date)],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Missions
+  // ---------------------------------------------------------------------
+
+  Future<List<Mission>> allMissions() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'missions',
+      orderBy: 'start_date DESC, id DESC',
+    );
+    return rows.map(Mission.fromDbMap).toList(growable: false);
+  }
+
+  /// Missions that overlap [from]..[to].
+  Future<List<Mission>> missionsBetween(DateTime from, DateTime to) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'missions',
+      where: 'start_date <= ? AND end_date >= ?',
+      whereArgs: <Object?>[dateKey(to), dateKey(from)],
+      orderBy: 'start_date ASC',
+    );
+    return rows.map(Mission.fromDbMap).toList(growable: false);
+  }
+
+  Future<int> saveMission(Mission mission) async {
+    final Map<String, Object?> values = mission.toDbMap()..remove('id');
+    if (mission.id == null) {
+      return db.insert('missions', values);
+    }
+    await db.update(
+      'missions',
+      values,
+      where: 'id = ?',
+      whereArgs: <Object?>[mission.id],
+    );
+    return mission.id!;
+  }
+
+  Future<void> deleteMission(int id) async {
+    await db.transaction((Transaction txn) async {
+      await txn.update(
+        'work_days',
+        <String, Object?>{'mission_id': null},
+        where: 'mission_id = ?',
+        whereArgs: <Object?>[id],
+      );
+      await txn.delete('missions', where: 'id = ?', whereArgs: <Object?>[id]);
+    });
+  }
+
+  // ---------------------------------------------------------------------
+  // Monthly calculations
+  // ---------------------------------------------------------------------
+
+  Future<MonthlyCalc?> monthlyCalc(String monthKey) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'monthly_calcs',
+      where: 'month_key = ?',
+      whereArgs: <Object?>[monthKey],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return MonthlyCalc.fromDbMap(rows.first);
+  }
+
+  /// Saves (or replaces) the snapshot of a month. The result inside is never
+  /// recalculated later; the UI only recomputes on explicit user action.
+  Future<void> saveMonthlyCalc(MonthlyCalc calc) async {
+    final Map<String, Object?> values = calc.toDbMap()..remove('id');
+    await db.insert(
+      'monthly_calcs',
+      values,
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<void> deleteMonthlyCalc(String monthKey) async {
+    await db.delete(
+      'monthly_calcs',
+      where: 'month_key = ?',
+      whereArgs: <Object?>[monthKey],
+    );
+  }
+
+  // ---------------------------------------------------------------------
+  // Reports and backups
+  // ---------------------------------------------------------------------
+
+  /// A compact summary used by the dashboard and the reports screen.
+  Future<PayrollResult?> savedResult(String monthKey) async {
+    final MonthlyCalc? calc = await monthlyCalc(monthKey);
+    return calc?.result;
+  }
+
+  Future<Map<String, int>> recordCounts() async {
+    Future<int> count(String table) async =>
+        Sqflite.firstIntValue(
+          await db.rawQuery('SELECT COUNT(*) FROM $table'),
+        ) ??
+        0;
+    return <String, int>{
+      'work_days': await count('work_days'),
+      'missions': await count('missions'),
+      'law_versions': await count('law_versions'),
+      'monthly_calcs': await count('monthly_calcs'),
+    };
+  }
+
+  /// Breaks the SQLite file copy out for the backup service.
+  Future<void> checkpoint() async {
+    try {
+      await db.execute('PRAGMA wal_checkpoint(TRUNCATE)');
+    } catch (_) {
+      // Not in WAL mode; a plain file copy is consistent.
+    }
+  }
+
+  String get databasePath => appDatabase.path;
+
+  /// Oldest saved month key (used by the reports month picker).
+  Future<String?> oldestCalcMonth() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'monthly_calcs',
+      columns: <String>['month_key'],
+      orderBy: 'month_key ASC',
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['month_key'] as String?;
+  }
+
+  Future<List<String>> allCalcMonths() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'monthly_calcs',
+      columns: <String>['month_key'],
+      orderBy: 'month_key DESC',
+    );
+    return rows
+        .map((Map<String, Object?> row) => row['month_key'] as String? ?? '')
+        .where((String key) => key.isNotEmpty)
+        .toList(growable: false);
+  }
+
+  Future<void> closeDatabase() => appDatabase.close();
+}

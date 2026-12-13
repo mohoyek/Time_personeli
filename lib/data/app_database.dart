@@ -1,0 +1,130 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+import 'package:sqflite/sqflite.dart';
+
+import '../core/app_info.dart';
+
+/// Owns the single local SQLite file of the app.
+///
+/// The file is created on first start, migrated with plain SQL and can be
+/// closed/reopened so a restore can replace it while the app keeps running.
+class AppDatabase {
+  AppDatabase._(this._database, this.path);
+
+  Database _database;
+  final String path;
+
+  Database get db => _database;
+
+  static const String fileName = 'time_personeli.db';
+
+  /// Opens (or creates) the database. When [path] is given it is used as is,
+  /// which keeps tests independent from the platform folders.
+  static Future<AppDatabase> open({String? path}) async {
+    final String dbPath =
+        path ?? p.join(await getDatabasesPath(), fileName);
+    final Database database = await _openDatabase(dbPath);
+    return AppDatabase._(database, dbPath);
+  }
+
+  static Future<Database> _openDatabase(String dbPath) {
+    return openDatabase(
+      dbPath,
+      version: AppInfo.schemaVersion,
+      onConfigure: (Database db) async {
+        await db.execute('PRAGMA foreign_keys = ON');
+      },
+      onCreate: (Database db, int version) async {
+        await _createSchema(db);
+      },
+      onUpgrade: (Database db, int oldVersion, int newVersion) async {
+        // Migrations are additive. Schema version 1 is the MVP baseline.
+        await _migrate(db, oldVersion, newVersion);
+      },
+    );
+  }
+
+  Future<void> close() async {
+    await _database.close();
+  }
+
+  /// Reopens the same file. Used after a restore replaces the database file.
+  Future<void> reopen() async {
+    _database = await _openDatabase(path);
+  }
+
+  /// True when the file exists and is non-empty.
+  bool get fileExists {
+    final File file = File(path);
+    return file.existsSync() && file.lengthSync() > 0;
+  }
+
+  static Future<void> _createSchema(Database db) async {
+    await db.execute('''
+      CREATE TABLE law_versions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT NOT NULL,
+        effective_from TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE missions (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        start_date TEXT NOT NULL,
+        end_date TEXT NOT NULL,
+        destination TEXT NOT NULL,
+        days INTEGER NOT NULL,
+        allowance_per_day_rial INTEGER,
+        note TEXT NOT NULL DEFAULT '',
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE work_days (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        date TEXT NOT NULL UNIQUE,
+        regular_hours REAL NOT NULL DEFAULT 0,
+        overtime_hours REAL NOT NULL DEFAULT 0,
+        night_hours REAL NOT NULL DEFAULT 0,
+        is_holiday INTEGER NOT NULL DEFAULT 0,
+        leave_type TEXT,
+        mission_id INTEGER REFERENCES missions(id) ON DELETE SET NULL,
+        note TEXT NOT NULL DEFAULT '',
+        updated_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE monthly_calcs (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        month_key TEXT NOT NULL UNIQUE,
+        month_start TEXT NOT NULL,
+        law_version_id INTEGER NOT NULL,
+        law_version_label TEXT NOT NULL,
+        parameters TEXT NOT NULL,
+        result TEXT NOT NULL,
+        computed_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute('''
+      CREATE TABLE settings (
+        key TEXT PRIMARY KEY,
+        value TEXT NOT NULL
+      )
+    ''');
+    await db.execute('CREATE INDEX idx_work_days_date ON work_days(date)');
+    await db.execute('CREATE INDEX idx_missions_range ON missions(start_date, end_date)');
+    await db.execute('CREATE INDEX idx_monthly_month ON monthly_calcs(month_key)');
+  }
+
+  static Future<void> _migrate(
+      Database db, int oldVersion, int newVersion) async {
+    // Future schema changes go here, each guarded by its version.
+    // Example:
+    // if (oldVersion < 2) { await db.execute('ALTER TABLE ...'); }
+  }
+}
