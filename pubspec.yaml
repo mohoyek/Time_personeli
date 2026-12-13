@@ -45,7 +45,9 @@ dev_dependencies:
   # Launcher icon and native splash generators. They need the Flutter SDK,
   # so CI runs them after `flutter create`. See README "Icon and splash".
   flutter_launcher_icons: ^0.14.4
-  flutter_native_splash: ^2.4.6
+  # 2.4.6+ needs image ^4.5.4, which in turn needs archive ^4, and this app
+  # still uses archive 3.x for backups. 2.4.4 resolves against archive 3.x.
+  flutter_native_splash: ^2.4.4
 
 flutter:
   uses-material-design: true
