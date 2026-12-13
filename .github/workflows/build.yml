@@ -100,6 +100,12 @@ jobs:
       - name: Generate platform runners
         run: flutter create --platforms=windows,android --project-name time_personeli .
 
+      # flutter_native_splash 2.4.4 pins its own Android module to compileSdk
+      # 31; the app targets 36 and the AAR metadata check then fails. The patch
+      # only edits the pub-cache copy, never the repository.
+      - name: Align plugin compileSdk
+        run: python3 tool/patch_plugin_compile_sdk.py 36
+
       # Home-screen label = حقوق چی. The application id stays
       # com.example.time_personeli (see README "Naming").
       - name: Apply display name

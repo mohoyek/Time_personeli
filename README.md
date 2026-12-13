@@ -75,6 +75,13 @@ dart run flutter_native_splash:create    # Android splash
 CI runs exactly these commands after generating the runners (see section 12), so every
 APK and Windows build carries the new icon. Nothing generated is committed.
 
+> Note on the splash package: `flutter_native_splash` 2.4.4 pins its own Android module to
+> `compileSdkVersion 31`, while the app compiles against 36, so Gradle's AAR metadata check
+> fails. CI runs `python3 tool/patch_plugin_compile_sdk.py 36` on the pub-cache copy before
+> the build. The repository is not changed. Locally, run the same command after
+> `flutter pub get` if the Android build reports `:flutter_native_splash is currently
+> compiled against android-31`.
+
 ---
 
 ## 4. Theming (light and dark)
@@ -210,6 +217,7 @@ test/
   payroll_service_test.dart formulas, mission/leave rules, snapshot immutability
 tool/
   apply_display_name.py    sets the Persian label/title after `flutter create`
+  patch_plugin_compile_sdk.py  raises a plugin's Android compileSdk in CI
 assets/fonts/               Vazirmatn Regular + Bold (OFL licence included)
 assets/icon/app_icon.png    single launcher icon / splash source
 .github/workflows/flutter.yml  CI: pub get, analyze, test
