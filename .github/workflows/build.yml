@@ -42,6 +42,21 @@ jobs:
       - name: Generate platform runners
         run: flutter create --platforms=windows,android --project-name time_personeli .
 
+      # Visible window title = حقوق چی. Package, project and binary names stay
+      # time_personeli (see README "Naming").
+      - name: Apply display name
+        run: python tool/apply_display_name.py windows
+
+      # Writes windows/runner/resources/app_icon.ico from assets/icon/app_icon.png.
+      - name: Generate launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Verify generated icon
+        run: |
+          if (-not (Test-Path windows/runner/resources/app_icon.ico)) {
+            throw "windows/runner/resources/app_icon.ico was not generated"
+          }
+
       - name: Build Windows release
         run: flutter build windows --release
 
@@ -58,7 +73,7 @@ jobs:
     # the same failure on a slower job.
     needs: windows
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -85,15 +100,43 @@ jobs:
       - name: Generate platform runners
         run: flutter create --platforms=windows,android --project-name time_personeli .
 
-      # No keystore is committed, so the APK is signed with the debug key.
-      # This is enough to prove the Android build compiles; store-ready signing
-      # needs the owner's key.properties and is out of scope for CI.
-      - name: Build Android APK
+      # Home-screen label = حقوق چی. The application id stays
+      # com.example.time_personeli (see README "Naming").
+      - name: Apply display name
+        run: python3 tool/apply_display_name.py android
+
+      # Launcher icon (all mipmap densities + adaptive icon) and native splash.
+      - name: Generate launcher icon and splash
+        run: |
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+
+      - name: Verify generated resources
+        run: |
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -n "$(find android/app/src/main/res -name 'splash*.png' | head -1)"
+          grep -q 'حقوق چی' android/app/src/main/AndroidManifest.xml
+
+      # Debug APK: kept for comparison with the release build (startup, size).
+      - name: Build Android debug APK
         run: flutter build apk --debug
 
-      - name: Upload Android APK
+      - name: Upload Android debug APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk
-          path: build/app/outputs/flutter-apk/*.apk
+          name: android-apk-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      # No keystore is committed, so the generated Gradle project signs the
+      # release build with the debug key. CI release APK is debug-signed. For
+      # distribution, sign with your own keystore (android/key.properties).
+      - name: Build Android release APK
+        run: flutter build apk --release
+
+      - name: Upload Android release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-release
+          path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
