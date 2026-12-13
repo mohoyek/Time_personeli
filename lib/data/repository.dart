@@ -1,6 +1,5 @@
 import 'package:sqflite/sqflite.dart';
 
-import '../core/app_info.dart';
 import '../core/format.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';

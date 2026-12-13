@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_info.dart';
-import '../../providers/app_providers.dart';
 import '../theme.dart';
 import '../widgets/page_body.dart';
 import 'backup_screen.dart';

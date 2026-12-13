@@ -13,7 +13,7 @@ class PrintingService {
     try {
       return await Printing.layoutPdf(
         name: 'time_personeli',
-        onLayout: (PdfPageFormat format) async => bytes,
+        onLayout: (_) async => bytes,
       );
     } catch (_) {
       return false;

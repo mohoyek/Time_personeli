@@ -34,7 +34,6 @@ dependencies:
   archive: ^3.6.1
   file_picker: ^8.1.7
   share_plus: ^10.1.2
-  cross_file: ^0.3.4
 
 dev_dependencies:
   flutter_test:

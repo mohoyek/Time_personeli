@@ -21,7 +21,7 @@ class PdfPreviewScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(title: Text(title)),
       body: PdfPreview(
-        build: (PdfPageFormat format) async => bytes,
+        build: (_) async => bytes,
         canChangePageFormat: false,
         canChangeOrientation: false,
         canDebug: false,

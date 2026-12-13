@@ -49,8 +49,8 @@ class PdfTheme {
   const PdfTheme({
     required this.regular,
     required this.bold,
-    this.primary = PdfColor.fromInt(0xFF1F5F5B),
-    this.accent = PdfColor.fromInt(0xFFF4F7F5),
+    required this.primary,
+    required this.accent,
   });
 
   final pw.Font regular;
@@ -105,8 +105,6 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
       author: data.settings.displayName,
       creator: 'Time Personeli',
     );
-    final PayrollResult result = data.result;
-
     document.addPage(
       pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
@@ -340,7 +338,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
       child: pw.Column(
         children: <pw.Widget>[
           pw.Container(
-            width: pw.Double.infinity,
+            width: double.infinity,
             padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
             decoration: pw.BoxDecoration(color: theme.accent),
             child: pw.Text(title, style: theme.sectionStyle),
@@ -418,7 +416,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
               pw.Text(title, style: theme.smallStyle),
               pw.SizedBox(height: 34),
               pw.Container(
-                width: pw.Double.infinity,
+                width: double.infinity,
                 height: 0.6,
                 color: PdfColors.grey400,
               ),

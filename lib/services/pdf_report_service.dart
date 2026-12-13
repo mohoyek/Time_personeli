@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:flutter/services.dart' show ByteData, rootBundle;
+import 'package:pdf/pdf.dart' show PdfColor;
 import 'package:pdf/widgets.dart' as pw;
 
 import 'pdf_templates.dart';
@@ -26,7 +27,12 @@ class PdfReportService {
   Future<Uint8List> render(PdfReportTemplate template, PdfReportData data) async {
     final pw.Font regular = await _font('assets/fonts/Vazirmatn-Regular.ttf');
     final pw.Font bold = await _font('assets/fonts/Vazirmatn-Bold.ttf');
-    final PdfTheme theme = PdfTheme(regular: regular, bold: bold);
+    final PdfTheme theme = PdfTheme(
+      regular: regular,
+      bold: bold,
+      primary: PdfColor.fromInt(0xFF1F5F5B),
+      accent: PdfColor.fromInt(0xFFF4F7F5),
+    );
     final pw.Document document = template.build(data, theme);
     return document.save();
   }

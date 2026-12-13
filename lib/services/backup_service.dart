@@ -36,9 +36,9 @@ class BackupManifest {
       };
 
   factory BackupManifest.fromJson(Map<String, dynamic> json) {
-    final Map<String, dynamic> raw =
-        (json['recordCounts'] as Map<dynamic, dynamic>?) ??
-            const <dynamic, dynamic>{};
+    final Map<String, dynamic> raw = json['recordCounts'] is Map
+        ? Map<String, dynamic>.from(json['recordCounts'] as Map)
+        : <String, dynamic>{};
     return BackupManifest(
       appVersion: (json['appVersion'] as String?) ?? '?',
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 0,

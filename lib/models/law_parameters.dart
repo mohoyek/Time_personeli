@@ -258,7 +258,7 @@ class LawParameters {
       case 'seniorityYears':
         return copyWith(seniorityYears: value.round());
       case 'paidLeaveDaysPerYear':
-        return copyWith(paidLeaveDaysPerYear: value.round());
+        return copyWith(paidLeaveDaysPerYear: value.toDouble());
       default:
         return this;
     }

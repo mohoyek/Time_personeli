@@ -13,14 +13,13 @@ import '../theme.dart';
 import '../widgets/page_body.dart';
 
 /// Folder used for auto and manual backups.
-final FutureProvider<String> backupFolderProvider =
-    FutureProvider.autoDispose<String>((Ref ref) async {
+final backupFolderProvider = FutureProvider.autoDispose<String>((Ref ref) async {
   final AppSettings settings = ref.watch(settingsProvider);
   return ref.watch(backupServiceProvider).autoBackupFolder(settings);
 });
 
 /// Backup zip files in that folder, newest first.
-final FutureProvider<List<BackupFileInfo>> backupFilesProvider =
+final backupFilesProvider =
     FutureProvider.autoDispose<List<BackupFileInfo>>((Ref ref) async {
   final String folder = await ref.watch(backupFolderProvider.future);
   return ref.watch(backupServiceProvider).listBackups(folder);
