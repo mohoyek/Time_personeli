@@ -13,15 +13,16 @@ class MonthSelector extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final AppPalette palette = context.palette;
     final JalaliMonth month = ref.watch(selectedMonthProvider);
     final JalaliMonth current = JalaliMonth.current();
     final bool isCurrent = month == current;
 
     return Container(
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: palette.surface,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFE3E9E7)),
+        border: Border.all(color: palette.border),
       ),
       padding: EdgeInsets.symmetric(
         horizontal: compact ? 4 : 8,
@@ -52,7 +53,7 @@ class MonthSelector extends ConsumerWidget {
                       style: TextStyle(
                         fontWeight: FontWeight.w700,
                         fontSize: compact ? 14 : 16,
-                        color: AppColors.primary,
+                        color: palette.primary,
                       ),
                     ),
                     if (!isCurrent)
@@ -60,7 +61,7 @@ class MonthSelector extends ConsumerWidget {
                         'برای بازگشت به ماه جاری بزنید',
                         style: TextStyle(
                           fontSize: 9.5,
-                          color: Colors.grey.shade600,
+                          color: palette.textMuted,
                         ),
                       ),
                   ],

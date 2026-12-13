@@ -20,6 +20,7 @@ class PayrollScreen extends ConsumerWidget {
     final MonthlyCalc? saved = ref.watch(monthCalcProvider).asData?.value;
     final PayrollResult? live = ref.watch(liveResultProvider).asData?.value;
     final PayrollResult? result = saved?.result ?? live;
+    final AppPalette palette = context.palette;
 
     return PageBody(
       child: ListView(
@@ -32,7 +33,7 @@ class PayrollScreen extends ConsumerWidget {
               child: Center(child: CircularProgressIndicator()),
             )
           else ...<Widget>[
-            _netCard(result),
+            _netCard(palette, result),
             const SizedBox(height: 12),
             Row(
               children: <Widget>[
@@ -59,13 +60,18 @@ class PayrollScreen extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
-            if (saved != null) _savedNote(saved),
+            if (saved != null) _savedNote(palette, saved),
             const SizedBox(height: 10),
-            _ruleCard(saved?.lawVersionLabel ?? result.ruleVersionLabel, saved),
+            _ruleCard(
+              palette,
+              saved?.lawVersionLabel ?? result.ruleVersionLabel,
+              saved,
+            ),
             const SizedBox(height: 10),
-            _hoursCard(result),
+            _hoursCard(palette, result),
             const SizedBox(height: 10),
             _amountCard(
+              palette: palette,
               title: 'حقوق و مزایا',
               lines: result.earningLines,
               totalLabel: 'جمع کل',
@@ -73,11 +79,12 @@ class PayrollScreen extends ConsumerWidget {
             ),
             const SizedBox(height: 10),
             _amountCard(
+              palette: palette,
               title: 'کسورات',
               lines: result.deductionLines,
               totalLabel: 'جمع کسورات',
               total: result.totalDeductionsRial,
-              color: AppColors.danger,
+              color: palette.danger,
             ),
             const SizedBox(height: 10),
             _employerCard(result),
@@ -124,12 +131,12 @@ class PayrollScreen extends ConsumerWidget {
     );
   }
 
-  Widget _netCard(PayrollResult result) {
+  Widget _netCard(AppPalette palette, PayrollResult result) {
     return Container(
       padding: const EdgeInsets.all(18),
       decoration: BoxDecoration(
-        gradient: const LinearGradient(
-          colors: <Color>[AppColors.primary, Color(0xFF2C7A72)],
+        gradient: LinearGradient(
+          colors: <Color>[palette.primary, palette.brandGradientEnd],
           begin: Alignment.topRight,
           end: Alignment.bottomLeft,
         ),
@@ -142,16 +149,16 @@ class PayrollScreen extends ConsumerWidget {
             'خالص پرداختی این ماه',
             style: TextStyle(
               fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.85),
+              color: palette.onBrand.withValues(alpha: 0.85),
             ),
           ),
           const SizedBox(height: 6),
           Text(
             formatRial(result.netPayRial),
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 24,
               fontWeight: FontWeight.w700,
-              color: Colors.white,
+              color: palette.onBrand,
             ),
           ),
           const SizedBox(height: 4),
@@ -159,7 +166,7 @@ class PayrollScreen extends ConsumerWidget {
             '${formatNumber(result.netPayRial / 10)} تومان',
             style: TextStyle(
               fontSize: 12,
-              color: Colors.white.withValues(alpha: 0.85),
+              color: palette.onBrand.withValues(alpha: 0.85),
             ),
           ),
         ],
@@ -167,17 +174,16 @@ class PayrollScreen extends ConsumerWidget {
     );
   }
 
-  Widget _savedNote(MonthlyCalc calc) {
+  Widget _savedNote(AppPalette palette, MonthlyCalc calc) {
     return Container(
       padding: const EdgeInsets.all(11),
       decoration: BoxDecoration(
-        color: AppColors.primarySoft,
+        color: palette.primarySoft,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.verified_outlined, size: 18,
-              color: AppColors.primary),
+          Icon(Icons.verified_outlined, size: 18, color: palette.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -191,23 +197,23 @@ class PayrollScreen extends ConsumerWidget {
     );
   }
 
-  Widget _ruleCard(String label, MonthlyCalc? saved) {
+  Widget _ruleCard(AppPalette palette, String label, MonthlyCalc? saved) {
     return Card(
       child: ListTile(
-        leading: const Icon(Icons.gavel_outlined, color: AppColors.primary),
+        leading: Icon(Icons.gavel_outlined, color: palette.primary),
         title: Text('نسخه قوانین: $label',
             style: const TextStyle(fontSize: 13)),
         subtitle: Text(
           saved == null
               ? 'پیش‌نمایش؛ برای تثبیت اعداد، نتیجه را ذخیره کنید.'
               : 'قوانین استفاده‌شده در این محاسبه',
-          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 10.5, color: palette.textMuted),
         ),
       ),
     );
   }
 
-  Widget _hoursCard(PayrollResult result) {
+  Widget _hoursCard(AppPalette palette, PayrollResult result) {
     final List<List<String>> items = <List<String>>[
       <String>['روز کارکرد', toPersianDigits(result.workedDays)],
       <String>['ساعت عادی', formatHours(result.regularHours)],
@@ -230,17 +236,17 @@ class PayrollScreen extends ConsumerWidget {
                     children: <Widget>[
                       Text(
                         item[1],
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w700,
-                          color: AppColors.primary,
+                          color: palette.primary,
                         ),
                       ),
                       Text(
                         item[0],
                         style: TextStyle(
                           fontSize: 10.5,
-                          color: Colors.grey.shade600,
+                          color: palette.textMuted,
                         ),
                       ),
                     ],
@@ -254,12 +260,14 @@ class PayrollScreen extends ConsumerWidget {
   }
 
   Widget _amountCard({
+    required AppPalette palette,
     required String title,
     required List<PayrollLine> lines,
     required String totalLabel,
     required int total,
-    Color color = AppColors.success,
+    Color? color,
   }) {
+    final Color totalColor = color ?? palette.success;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(14),
@@ -280,7 +288,7 @@ class PayrollScreen extends ConsumerWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
-                    color: color,
+                    color: totalColor,
                   ),
                 ),
               ],
@@ -289,7 +297,7 @@ class PayrollScreen extends ConsumerWidget {
             if (lines.isEmpty)
               Text(
                 'موردی ثبت نشده',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 11, color: palette.textMuted),
               )
             else
               ...lines.map(

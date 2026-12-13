@@ -27,6 +27,7 @@ class WorkLogScreen extends ConsumerWidget {
     final Map<String, WorkDay> byDate = <String, WorkDay>{
       for (final WorkDay day in days) dateKey(day.date): day,
     };
+    final AppPalette palette = context.palette;
 
     return PageBody(
       child: ListView(
@@ -53,14 +54,14 @@ class WorkLogScreen extends ConsumerWidget {
           const SizedBox(height: 12),
           Container(
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: palette.surface,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: const Color(0xFFE3E9E7)),
+              border: Border.all(color: palette.border),
             ),
             padding: const EdgeInsets.all(8),
             child: Column(
               children: <Widget>[
-                _weekdayHeader(),
+                _weekdayHeader(palette),
                 const SizedBox(height: 6),
                 daysAsync.isLoading && days.isEmpty
                     ? const Padding(
@@ -72,9 +73,9 @@ class WorkLogScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 12),
-          _legend(),
+          _legend(palette),
           const SizedBox(height: 12),
-          _monthSummary(ref),
+          _monthSummary(context, ref),
         ],
       ),
     );
@@ -84,7 +85,7 @@ class WorkLogScreen extends ConsumerWidget {
     ref.read(selectedMonthProvider.notifier).state = JalaliMonth.current();
   }
 
-  Widget _weekdayHeader() {
+  Widget _weekdayHeader(AppPalette palette) {
     return Row(
       children: List<Widget>.generate(7, (int index) {
         final bool friday = index == 6;
@@ -95,7 +96,7 @@ class WorkLogScreen extends ConsumerWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: friday ? AppColors.danger : Colors.grey.shade700,
+                color: friday ? palette.danger : palette.textSecondary,
               ),
             ),
           ),
@@ -151,7 +152,7 @@ class WorkLogScreen extends ConsumerWidget {
     return null;
   }
 
-  Widget _legend() {
+  Widget _legend(AppPalette palette) {
     Widget item(Color color, String label) => Row(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
@@ -171,15 +172,16 @@ class WorkLogScreen extends ConsumerWidget {
       spacing: 14,
       runSpacing: 6,
       children: <Widget>[
-        item(AppColors.success, 'کارکرد'),
-        item(const Color(0xFF3F6E9A), 'ماموریت'),
-        item(AppColors.warning, 'مرخصی'),
-        item(const Color(0xFFE7B9B6), 'تعطیل'),
+        item(palette.success, 'کارکرد'),
+        item(palette.info, 'ماموریت'),
+        item(palette.warning, 'مرخصی'),
+        item(palette.holidaySwatch, 'تعطیل'),
       ],
     );
   }
 
-  Widget _monthSummary(WidgetRef ref) {
+  Widget _monthSummary(BuildContext context, WidgetRef ref) {
+    final AppPalette palette = context.palette;
     final PayrollResult? totals =
         ref.watch(monthTotalsProvider).asData?.value;
     return Card(
@@ -189,6 +191,7 @@ class WorkLogScreen extends ConsumerWidget {
           children: <Widget>[
             Expanded(
               child: _summaryItem(
+                palette,
                 'جمع ساعت',
                 totals == null
                     ? '-'
@@ -197,18 +200,21 @@ class WorkLogScreen extends ConsumerWidget {
             ),
             Expanded(
               child: _summaryItem(
+                palette,
                 'اضافه‌کاری',
                 totals == null ? '-' : '${formatHours(totals.overtimeHours)} ساعت',
               ),
             ),
             Expanded(
               child: _summaryItem(
+                palette,
                 'ماموریت',
                 totals == null ? '-' : '${toPersianDigits(totals.missionDays)} روز',
               ),
             ),
             Expanded(
               child: _summaryItem(
+                palette,
                 'مرخصی',
                 totals == null
                     ? '-'
@@ -221,22 +227,22 @@ class WorkLogScreen extends ConsumerWidget {
     );
   }
 
-  Widget _summaryItem(String label, String value) {
+  Widget _summaryItem(AppPalette palette, String label, String value) {
     return Column(
       children: <Widget>[
         Text(
           value,
           textAlign: TextAlign.center,
-          style: const TextStyle(
+          style: TextStyle(
             fontWeight: FontWeight.w700,
             fontSize: 13,
-            color: AppColors.primary,
+            color: palette.primary,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 10.5, color: palette.textMuted),
         ),
       ],
     );
@@ -262,27 +268,28 @@ class _DayCell extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
     final bool hasHours =
         entry != null && (entry!.regularHours > 0 || entry!.overtimeHours > 0);
     final bool holiday = entry?.isHoliday ?? false;
 
-    Color background = Colors.white;
-    Color border = const Color(0xFFE7ECEA);
+    Color background = palette.surface;
+    Color border = palette.divider;
     if (friday || holiday) {
-      background = const Color(0xFFFDF1F0);
-      border = const Color(0xFFF2D6D3);
+      background = palette.holidayBg;
+      border = palette.holidayBorder;
     }
     if (hasHours) {
-      background = const Color(0xFFEAF4F0);
-      border = const Color(0xFFCDE3DA);
+      background = palette.workedBg;
+      border = palette.workedBorder;
     }
 
     final List<Widget> dots = <Widget>[];
     if (mission != null) {
-      dots.add(_dot(const Color(0xFF3F6E9A)));
+      dots.add(_dot(palette.info));
     }
     if (entry?.leaveType != null) {
-      dots.add(_dot(AppColors.warning));
+      dots.add(_dot(palette.warning));
     }
 
     String? sub;
@@ -317,8 +324,8 @@ class _DayCell extends StatelessWidget {
                   fontSize: 12.5,
                   fontWeight: FontWeight.w700,
                   color: (friday || holiday)
-                      ? AppColors.danger
-                      : const Color(0xFF1B2B29),
+                      ? palette.danger
+                      : palette.textPrimary,
                 ),
               ),
               const SizedBox(height: 1),
@@ -329,7 +336,7 @@ class _DayCell extends StatelessWidget {
                   overflow: TextOverflow.clip,
                   style: TextStyle(
                     fontSize: 8.5,
-                    color: Colors.grey.shade700,
+                    color: palette.textSecondary,
                   ),
                 ),
               if (dots.isNotEmpty)

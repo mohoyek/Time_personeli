@@ -35,7 +35,7 @@ class RulesScreen extends ConsumerWidget {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.primarySoft,
+                color: context.palette.primarySoft,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
@@ -82,7 +82,6 @@ class RulesScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
       builder: (BuildContext sheetContext) {
         final LawParameters p = version.parameters;
         return Padding(
@@ -102,7 +101,10 @@ class RulesScreen extends ConsumerWidget {
                 Text(
                   'اعمال از ${version.effectiveFromLabel} • '
                   'ثبت ${formatDateTime(version.createdAt)}',
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: sheetContext.palette.textMuted,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _row('حقوق پایه', formatRial(p.baseMonthlySalaryRial)),
@@ -141,7 +143,9 @@ class RulesScreen extends ConsumerWidget {
                   Text(
                     version.note,
                     style: TextStyle(
-                        fontSize: 11.5, color: Colors.grey.shade700),
+                      fontSize: 11.5,
+                      color: sheetContext.palette.textSecondary,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 16),
@@ -220,7 +224,10 @@ class _VersionCard extends StatelessWidget {
               ),
               Text(
                 'اعمال از ${version.effectiveFromLabel}',
-                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.palette.textSecondary,
+                ),
               ),
               const SizedBox(height: 6),
               Wrap(
@@ -229,15 +236,24 @@ class _VersionCard extends StatelessWidget {
                 children: <Widget>[
                   Text(
                     'پایه: ${formatRial(version.parameters.baseMonthlySalaryRial)}',
-                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: context.palette.textMuted,
+                    ),
                   ),
                   Text(
                     'اضافه‌کاری: ×${formatNumber(version.parameters.overtimeMultiplier)}',
-                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: context.palette.textMuted,
+                    ),
                   ),
                   Text(
                     'بیمه: ${formatPercent(version.parameters.employeeInsuranceRate)}',
-                    style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      color: context.palette.textMuted,
+                    ),
                   ),
                 ],
               ),
@@ -370,7 +386,7 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: AppColors.primarySoft,
+                color: context.palette.primarySoft,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
@@ -394,7 +410,8 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: <Widget>[
                     Text(formatDateLong(_effectiveFrom)),
-                    const Icon(Icons.event, size: 16, color: AppColors.primary),
+                    Icon(Icons.event,
+                        size: 16, color: context.palette.primary),
                   ],
                 ),
               ),
@@ -450,7 +467,7 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
                               IconButton(
                                 visualDensity: VisualDensity.compact,
                                 icon: const Icon(Icons.close, size: 18),
-                                color: AppColors.danger,
+                                color: context.palette.danger,
                                 onPressed: _brackets.length <= 1
                                     ? null
                                     : () => setState(

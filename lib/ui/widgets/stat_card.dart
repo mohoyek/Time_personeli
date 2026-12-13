@@ -23,7 +23,8 @@ class StatCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final Color accent = color ?? AppColors.primary;
+    final AppPalette palette = context.palette;
+    final Color accent = color ?? palette.primary;
     final Widget content = Padding(
       padding: const EdgeInsets.all(14),
       child: Column(
@@ -48,7 +49,7 @@ class StatCard extends StatelessWidget {
                   label,
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: Colors.grey.shade700,
+                    color: palette.textSecondary,
                   ),
                 ),
               ),
@@ -71,7 +72,7 @@ class StatCard extends StatelessWidget {
               hint!,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 10, color: palette.textMuted),
             ),
           ],
         ],

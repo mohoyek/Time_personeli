@@ -124,7 +124,18 @@ class AppDatabase {
   static Future<void> _migrate(
       Database db, int oldVersion, int newVersion) async {
     // Future schema changes go here, each guarded by its version.
-    // Example:
-    // if (oldVersion < 2) { await db.execute('ALTER TABLE ...'); }
+
+    if (oldVersion < 2) {
+      // Schema 2 adds the appearance setting (system / light / dark). The
+      // `settings` table is key/value, so no column is added: the default row
+      // is written once so an existing user starts on "system" (follow the
+      // device). A user who already has a value keeps it; `AppSettings` also
+      // falls back to "system" when the key is missing.
+      await db.insert(
+        'settings',
+        <String, Object?>{'key': 'theme_mode', 'value': 'system'},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
+    }
   }
 }

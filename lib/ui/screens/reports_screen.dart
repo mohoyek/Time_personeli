@@ -32,6 +32,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   Widget build(BuildContext context) {
     final JalaliMonth month = ref.watch(selectedMonthProvider);
     final MonthlyCalc? saved = ref.watch(monthCalcProvider).asData?.value;
+    final AppPalette palette = context.palette;
 
     return Scaffold(
       appBar: AppBar(title: const Text('گزارش‌ها و خروجی')),
@@ -44,9 +45,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: saved == null
-                    ? const Color(0xFFFFF4E6)
-                    : AppColors.primarySoft,
+                color: saved == null ? palette.noticeBg : palette.primarySoft,
                 borderRadius: BorderRadius.circular(12),
               ),
               child: Text(
@@ -93,7 +92,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               const SizedBox(height: 16),
               Text(
                 'آخرین فایل: ${_lastExportPath!}',
-                style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
               ),
             ],
           ],
@@ -114,10 +113,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: AppColors.primarySoft,
+            color: context.palette.primarySoft,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Icon(icon, size: 20, color: AppColors.primary),
+          child: Icon(icon, size: 20, color: context.palette.primary),
         ),
         title: Text(
           title,
@@ -125,7 +124,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
         ),
         subtitle: Text(
           subtitle,
-          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 10.5, color: context.palette.textMuted),
         ),
         trailing: const Icon(Icons.chevron_left, size: 18),
       ),

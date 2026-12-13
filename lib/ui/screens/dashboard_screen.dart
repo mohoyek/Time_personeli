@@ -27,11 +27,12 @@ class DashboardScreen extends ConsumerWidget {
     final List<WorkDay> days =
         ref.watch(workDaysProvider).asData?.value ?? <WorkDay>[];
     final PayrollResult? result = saved?.result ?? live;
+    final AppPalette palette = context.palette;
 
     return PageBody(
       child: ListView(
         children: <Widget>[
-          _greeting(settings, month),
+          _greeting(palette, settings, month),
           const SizedBox(height: 12),
           const MonthSelector(),
           const SizedBox(height: 14),
@@ -65,7 +66,7 @@ class DashboardScreen extends ConsumerWidget {
                         ? null
                         : 'شب‌کاری ${formatHours(result.nightHours)} ساعت',
                     icon: Icons.more_time,
-                    color: AppColors.accent,
+                    color: palette.accent,
                   ),
                   StatCard(
                     label: 'ماموریت',
@@ -76,7 +77,7 @@ class DashboardScreen extends ConsumerWidget {
                         ? null
                         : 'مرخصی ${toPersianDigits(result.paidLeaveDays + result.unpaidLeaveDays)} روز',
                     icon: Icons.flight_takeoff,
-                    color: const Color(0xFF3F6E9A),
+                    color: palette.info,
                   ),
                   StatCard(
                     label: 'حقوق ماه',
@@ -85,7 +86,7 @@ class DashboardScreen extends ConsumerWidget {
                         : '${formatNumber(result.netPayRial / 10)} تومان',
                     hint: saved != null ? 'ذخیره‌شده' : 'تخمینی',
                     icon: Icons.payments_outlined,
-                    color: AppColors.success,
+                    color: palette.success,
                   ),
                 ],
               );
@@ -105,7 +106,7 @@ class DashboardScreen extends ConsumerWidget {
           ),
           if (saved != null) ...<Widget>[
             const SizedBox(height: 10),
-            _savedBanner(saved),
+            _savedBanner(palette, saved),
           ],
           const SizedBox(height: 16),
           Row(
@@ -119,7 +120,7 @@ class DashboardScreen extends ConsumerWidget {
                 days.isEmpty
                     ? ''
                     : '${formatDate(days.last.date)} تا ${formatDate(days.first.date)}',
-                style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
               ),
             ],
           ),
@@ -137,7 +138,11 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  Widget _greeting(AppSettings settings, JalaliMonth month) {
+  Widget _greeting(
+    AppPalette palette,
+    AppSettings settings,
+    JalaliMonth month,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
@@ -148,22 +153,22 @@ class DashboardScreen extends ConsumerWidget {
         const SizedBox(height: 2),
         Text(
           '${settings.jobTitle.isEmpty ? 'کارکرد' : settings.jobTitle} • ${month.label}',
-          style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 12, color: palette.textMuted),
         ),
       ],
     );
   }
 
-  Widget _savedBanner(MonthlyCalc calc) {
+  Widget _savedBanner(AppPalette palette, MonthlyCalc calc) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.primarySoft,
+        color: palette.primarySoft,
         borderRadius: BorderRadius.circular(12),
       ),
       child: Row(
         children: <Widget>[
-          const Icon(Icons.lock_outline, size: 18, color: AppColors.primary),
+          Icon(Icons.lock_outline, size: 18, color: palette.primary),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -178,13 +183,14 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   Widget _emptyState(BuildContext context) {
+    final AppPalette palette = context.palette;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(20),
         child: Column(
           children: <Widget>[
             Icon(Icons.edit_calendar_outlined,
-                size: 34, color: Colors.grey.shade500),
+                size: 34, color: palette.textFaint),
             const SizedBox(height: 10),
             const Text(
               'برای این ماه هنوز کارکردی ثبت نشده است.',
@@ -194,7 +200,7 @@ class DashboardScreen extends ConsumerWidget {
             Text(
               'از تب «کارکرد» روی هر روز بزنید و یکی از دکمه‌های سریع را انتخاب کنید.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ],
         ),
@@ -203,6 +209,7 @@ class DashboardScreen extends ConsumerWidget {
   }
 
   List<Widget> _recentRows(BuildContext context, List<WorkDay> days) {
+    final AppPalette palette = context.palette;
     final List<WorkDay> sorted = List<WorkDay>.from(days)
       ..sort((WorkDay a, WorkDay b) => b.date.compareTo(a.date));
     final List<Widget> rows = <Widget>[];
@@ -217,14 +224,14 @@ class DashboardScreen extends ConsumerWidget {
           ),
           subtitle: Text(
             _daySubtitle(day),
-            style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+            style: TextStyle(fontSize: 10.5, color: palette.textMuted),
           ),
           trailing: Text(
             '${formatHours(day.regularHours + day.overtimeHours)} ساعت',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: AppColors.primary,
+              color: palette.primary,
             ),
           ),
         ),

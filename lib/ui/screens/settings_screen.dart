@@ -5,6 +5,7 @@ import '../../core/app_info.dart';
 import '../../core/format.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
+import '../theme.dart';
 import '../widgets/page_body.dart';
 
 /// Personal details used in the PDF header and (phase 2) the payslip.
@@ -26,6 +27,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
 
   bool _loading = true;
   bool _saving = false;
+  AppThemeMode _themeMode = AppThemeMode.system;
 
   @override
   void initState() {
@@ -45,6 +47,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _insurance.text = settings.insuranceNumber;
       _printNote.text = settings.printNote;
       _copies.text = settings.printCopies.toString();
+      _themeMode = settings.themeMode;
       _loading = false;
     });
   }
@@ -76,6 +79,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             insuranceNumber: _insurance.text.trim(),
             printNote: _printNote.text.trim(),
             printCopies: parseInteger(_copies.text).clamp(1, 9),
+            themeMode: _themeMode,
           ),
         );
     if (!mounted) return;
@@ -85,8 +89,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     );
   }
 
+  /// The theme is applied at once, without pressing the save button.
+  Future<void> _applyTheme(AppThemeMode mode) async {
+    setState(() => _themeMode = mode);
+    final AppSettings current =
+        await ref.read(repositoryProvider).loadSettings();
+    await ref
+        .read(settingsProvider.notifier)
+        .save(current.copyWith(themeMode: mode));
+  }
+
   @override
   Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
     return Scaffold(
       appBar: AppBar(title: const Text('تنظیمات')),
       body: PageBody(
@@ -110,6 +125,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   _field(_personnel, 'کد پرسنلی (اختیاری)'),
                   const SizedBox(height: 10),
                   _field(_insurance, 'شماره بیمه (اختیاری)'),
+                  const SizedBox(height: 20),
+                  const Text(
+                    'ظاهر برنامه',
+                    style:
+                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  ),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          SizedBox(
+                            width: double.infinity,
+                            child: SegmentedButton<AppThemeMode>(
+                              showSelectedIcon: false,
+                              segments: const <ButtonSegment<AppThemeMode>>[
+                                ButtonSegment<AppThemeMode>(
+                                  value: AppThemeMode.system,
+                                  label: Text('سیستم'),
+                                  icon: Icon(Icons.brightness_auto, size: 16),
+                                ),
+                                ButtonSegment<AppThemeMode>(
+                                  value: AppThemeMode.light,
+                                  label: Text('روشن'),
+                                  icon: Icon(Icons.light_mode_outlined,
+                                      size: 16),
+                                ),
+                                ButtonSegment<AppThemeMode>(
+                                  value: AppThemeMode.dark,
+                                  label: Text('تیره'),
+                                  icon: Icon(Icons.dark_mode_outlined,
+                                      size: 16),
+                                ),
+                              ],
+                              selected: <AppThemeMode>{_themeMode},
+                              onSelectionChanged: (Set<AppThemeMode> value) =>
+                                  _applyTheme(value.first),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            '«سیستم» ظاهر برنامه را از دستگاه می‌گیرد. '
+                            'این تنظیم بلافاصله اعمال می‌شود.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.7,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   const Text(
                     'چاپ',
@@ -148,7 +218,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.8,
-                              color: Colors.grey.shade700,
+                              color: palette.textSecondary,
                             ),
                           ),
                         ],

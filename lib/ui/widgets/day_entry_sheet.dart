@@ -19,7 +19,6 @@ Future<void> showDayEntrySheet(BuildContext context, DateTime date) {
     isScrollControlled: true,
     useSafeArea: true,
     showDragHandle: true,
-    backgroundColor: Colors.white,
     builder: (BuildContext context) => DayEntrySheet(date: date),
   );
 }
@@ -168,6 +167,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
 
   @override
   Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
     final JalaliMonth month = ref.watch(selectedMonthProvider);
     final List<Mission> missions =
         ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
@@ -204,7 +204,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                               '${formatWeekday(widget.date)} • ${month.label}',
                               style: TextStyle(
                                 fontSize: 12,
-                                color: Colors.grey.shade600,
+                                color: palette.textMuted,
                               ),
                             ),
                           ],
@@ -214,8 +214,8 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                         IconButton(
                           tooltip: 'حذف',
                           onPressed: _saving ? null : _delete,
-                          icon: const Icon(Icons.delete_outline,
-                              color: AppColors.danger),
+                          icon: Icon(Icons.delete_outline,
+                              color: palette.danger),
                         ),
                     ],
                   ),
@@ -224,16 +224,17 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                     spacing: 8,
                     runSpacing: 8,
                     children: <Widget>[
-                      _preset('۸ ساعت', () => _applyPreset(regular: 8)),
-                      _preset('۸ + ۲',
+                      _preset(context, '۸ ساعت',
+                          () => _applyPreset(regular: 8)),
+                      _preset(context, '۸ + ۲',
                           () => _applyPreset(regular: 8, overtime: 2)),
-                      _preset('۱۰ ساعت',
+                      _preset(context, '۱۰ ساعت',
                           () => _applyPreset(regular: 8, overtime: 2)),
-                      _preset('شب‌کاری',
+                      _preset(context, 'شب‌کاری',
                           () => _applyPreset(regular: 8, night: 4)),
-                      _preset('تعطیل',
+                      _preset(context, 'تعطیل',
                           () => _applyPreset(regular: 8, holiday: true)),
-                      _preset('مرخصی',
+                      _preset(context, 'مرخصی',
                           () => _applyPreset(leave: LeaveType.paid)),
                     ],
                   ),
@@ -319,7 +320,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                         'این روز ماموریت است؛ مرخصی در محاسبه اثر ندارد.',
                         style: TextStyle(
                           fontSize: 11,
-                          color: Colors.orange.shade800,
+                          color: palette.noticeText,
                         ),
                       ),
                     ),
@@ -341,13 +342,14 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     );
   }
 
-  Widget _preset(String label, VoidCallback onTap) {
+  Widget _preset(BuildContext context, String label, VoidCallback onTap) {
+    final AppPalette palette = context.palette;
     return ActionChip(
       label: Text(label),
       onPressed: _saving ? null : onTap,
-      backgroundColor: AppColors.primarySoft,
-      labelStyle: const TextStyle(
-        color: AppColors.primary,
+      backgroundColor: palette.primarySoft,
+      labelStyle: TextStyle(
+        color: palette.primary,
         fontWeight: FontWeight.w600,
       ),
     );

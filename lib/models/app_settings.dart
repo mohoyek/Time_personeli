@@ -1,5 +1,8 @@
 import 'dart:convert';
 
+/// Which theme the user picked. Stored as a text value in `settings`.
+enum AppThemeMode { system, light, dark }
+
 /// User settings. Stored as key/value rows in the `settings` table.
 class AppSettings {
   const AppSettings({
@@ -15,6 +18,7 @@ class AppSettings {
     this.undoRestorePath = '',
     this.printNote = '',
     this.printCopies = 1,
+    this.themeMode = AppThemeMode.system,
   });
 
   final String fullName;
@@ -34,6 +38,9 @@ class AppSettings {
   final String printNote;
   final int printCopies;
 
+  // Appearance
+  final AppThemeMode themeMode;
+
   String get displayName => fullName.trim().isEmpty ? 'نام کاربر' : fullName;
 
   AppSettings copyWith({
@@ -49,6 +56,7 @@ class AppSettings {
     String? undoRestorePath,
     String? printNote,
     int? printCopies,
+    AppThemeMode? themeMode,
   }) =>
       AppSettings(
         fullName: fullName ?? this.fullName,
@@ -64,6 +72,7 @@ class AppSettings {
         undoRestorePath: undoRestorePath ?? this.undoRestorePath,
         printNote: printNote ?? this.printNote,
         printCopies: printCopies ?? this.printCopies,
+        themeMode: themeMode ?? this.themeMode,
       );
 
   Map<String, String> toKeyValue() => <String, String>{
@@ -79,6 +88,7 @@ class AppSettings {
         'undo_restore_path': undoRestorePath,
         'print_note': printNote,
         'print_copies': printCopies.toString(),
+        'theme_mode': themeMode.name,
       };
 
   factory AppSettings.fromKeyValue(Map<String, String> map) => AppSettings(
@@ -94,7 +104,15 @@ class AppSettings {
         undoRestorePath: map['undo_restore_path'] ?? '',
         printNote: map['print_note'] ?? '',
         printCopies: int.tryParse(map['print_copies'] ?? '') ?? 1,
+        themeMode: _parseThemeMode(map['theme_mode']),
       );
+
+  static AppThemeMode _parseThemeMode(String? value) {
+    for (final AppThemeMode mode in AppThemeMode.values) {
+      if (mode.name == value) return mode;
+    }
+    return AppThemeMode.system;
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'fullName': fullName,
@@ -109,6 +127,7 @@ class AppSettings {
         'undoRestorePath': undoRestorePath,
         'printNote': printNote,
         'printCopies': printCopies,
+        'themeMode': themeMode.name,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -124,6 +143,7 @@ class AppSettings {
         undoRestorePath: (json['undoRestorePath'] as String?) ?? '',
         printNote: (json['printNote'] as String?) ?? '',
         printCopies: (json['printCopies'] as num?)?.toInt() ?? 1,
+        themeMode: _parseThemeMode(json['themeMode'] as String?),
       );
 
   String encode() => jsonEncode(toJson());

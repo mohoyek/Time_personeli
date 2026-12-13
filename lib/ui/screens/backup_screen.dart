@@ -38,6 +38,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
     final AppSettings settings = ref.watch(settingsProvider);
     final AsyncValue<List<BackupFileInfo>> filesAsync =
         ref.watch(backupFilesProvider);
@@ -73,7 +74,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           : settings.backupFolder,
                       style: TextStyle(
                         fontSize: 10.5,
-                        color: Colors.grey.shade600,
+                        color: palette.textMuted,
                       ),
                     ),
                     trailing: TextButton(
@@ -131,8 +132,8 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                       for (int i = 0; i < files.length; i++) ...<Widget>[
                         ListTile(
                           dense: true,
-                          leading: const Icon(Icons.archive_outlined,
-                              size: 20, color: AppColors.primary),
+                          leading: Icon(Icons.archive_outlined,
+                              size: 20, color: palette.primary),
                           title: Text(
                             files[i].fileName,
                             style: const TextStyle(
@@ -144,7 +145,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                             '${files[i].dateLabel} • ${files[i].sizeLabel}',
                             style: TextStyle(
                               fontSize: 10,
-                              color: Colors.grey.shade600,
+                              color: palette.textMuted,
                             ),
                           ),
                           trailing: TextButton(
@@ -188,7 +189,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                           : 'بازگشت به وضعیت قبل از آخرین بازیابی',
                       style: TextStyle(
                         fontSize: 10.5,
-                        color: Colors.grey.shade600,
+                        color: palette.textMuted,
                       ),
                     ),
                     trailing: const Icon(Icons.chevron_left, size: 18),
@@ -201,7 +202,7 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
             Text(
               'پشتیبان یک فایل zip شامل پایگاه داده و اطلاعات نسخه است. '
               'فایل پایگاه داده اصلی در این صفحه نمایش داده نمی‌شود.',
-              style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 10.5, color: palette.textMuted),
             ),
           ],
         ),

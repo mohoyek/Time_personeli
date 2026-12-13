@@ -34,7 +34,7 @@ class MissionsScreen extends ConsumerWidget {
           children: <Widget>[
             Text(
               'ماموریت‌های ثبت‌شده',
-              style: TextStyle(fontSize: 12, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 12, color: context.palette.textMuted),
             ),
             const SizedBox(height: 8),
             if (async.isLoading && missions.isEmpty)
@@ -43,7 +43,7 @@ class MissionsScreen extends ConsumerWidget {
                 child: Center(child: CircularProgressIndicator()),
               )
             else if (sorted.isEmpty)
-              _emptyCard()
+              _emptyCard(context)
             else
               ...sorted.map(
                 (Mission mission) => Padding(
@@ -60,21 +60,21 @@ class MissionsScreen extends ConsumerWidget {
     );
   }
 
-  Widget _emptyCard() {
+  Widget _emptyCard(BuildContext context) {
+    final AppPalette palette = context.palette;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(22),
         child: Column(
           children: <Widget>[
-            Icon(Icons.flight_takeoff,
-                size: 34, color: Colors.grey.shade500),
+            Icon(Icons.flight_takeoff, size: 34, color: palette.textFaint),
             const SizedBox(height: 10),
             const Text('هنوز ماموریتی ثبت نشده است.'),
             const SizedBox(height: 4),
             Text(
               'کمک‌هزینه ماموریت به‌صورت خودکار در محاسبه ماه لحاظ می‌شود.',
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+              style: TextStyle(fontSize: 11, color: palette.textMuted),
             ),
           ],
         ),
@@ -88,7 +88,6 @@ class MissionsScreen extends ConsumerWidget {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      backgroundColor: Colors.white,
       builder: (BuildContext context) => MissionEditorSheet(mission: mission),
     );
   }
@@ -129,14 +128,14 @@ class _MissionCard extends StatelessWidget {
                     padding:
                         const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                     decoration: BoxDecoration(
-                      color: AppColors.primarySoft,
+                      color: context.palette.primarySoft,
                       borderRadius: BorderRadius.circular(20),
                     ),
                     child: Text(
                       '${toPersianDigits(mission.days)} روز',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.primary,
+                        color: context.palette.primary,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -146,20 +145,26 @@ class _MissionCard extends StatelessWidget {
               const SizedBox(height: 6),
               Text(
                 '${mission.rangeLabel} • ${month.label}',
-                style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: context.palette.textSecondary,
+                ),
               ),
               const SizedBox(height: 4),
               Text(
                 mission.allowancePerDayRial == null
                     ? 'کمک‌هزینه: طبق قوانین جاری'
                     : 'کمک‌هزینه روزانه: ${formatRial(mission.allowancePerDayRial!)}',
-                style: TextStyle(fontSize: 11, color: Colors.grey.shade600),
+                style: TextStyle(fontSize: 11, color: context.palette.textMuted),
               ),
               if (mission.note.trim().isNotEmpty) ...<Widget>[
                 const SizedBox(height: 6),
                 Text(
                   mission.note,
-                  style: TextStyle(fontSize: 11, color: Colors.grey.shade700),
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: context.palette.textSecondary,
+                  ),
                 ),
               ],
             ],
@@ -323,8 +328,8 @@ class _MissionEditorSheetState extends ConsumerState<MissionEditorSheet> {
                 if (widget.mission != null)
                   IconButton(
                     onPressed: _saving ? null : _delete,
-                    icon: const Icon(Icons.delete_outline,
-                        color: AppColors.danger),
+                    icon: Icon(Icons.delete_outline,
+                        color: context.palette.danger),
                   ),
               ],
             ),
@@ -356,7 +361,10 @@ class _MissionEditorSheetState extends ConsumerState<MissionEditorSheet> {
             const SizedBox(height: 6),
             Text(
               'مدت: ${toPersianDigits(_days)} روز',
-              style: TextStyle(fontSize: 11.5, color: Colors.grey.shade700),
+              style: TextStyle(
+                fontSize: 11.5,
+                color: context.palette.textSecondary,
+              ),
             ),
             const SizedBox(height: 10),
             TextField(
@@ -403,7 +411,7 @@ class _MissionEditorSheetState extends ConsumerState<MissionEditorSheet> {
               formatDate(date),
               style: const TextStyle(fontSize: 13),
             ),
-            const Icon(Icons.event, size: 16, color: AppColors.primary),
+            Icon(Icons.event, size: 16, color: context.palette.primary),
           ],
         ),
       ),

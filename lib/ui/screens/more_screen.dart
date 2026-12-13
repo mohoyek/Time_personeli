@@ -56,8 +56,8 @@ class MoreScreen extends ConsumerWidget {
               padding: const EdgeInsets.all(14),
               child: Row(
                 children: <Widget>[
-                  const Icon(Icons.wifi_off, size: 18,
-                      color: AppColors.primary),
+                  Icon(Icons.wifi_off,
+                      size: 18, color: context.palette.primary),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
@@ -66,7 +66,7 @@ class MoreScreen extends ConsumerWidget {
                       style: TextStyle(
                         fontSize: 11,
                         height: 1.7,
-                        color: Colors.grey.shade700,
+                        color: context.palette.textSecondary,
                       ),
                     ),
                   ),
@@ -91,10 +91,10 @@ class MoreScreen extends ConsumerWidget {
         leading: Container(
           padding: const EdgeInsets.all(8),
           decoration: BoxDecoration(
-            color: AppColors.primarySoft,
+            color: context.palette.primarySoft,
             borderRadius: BorderRadius.circular(9),
           ),
-          child: Icon(icon, size: 20, color: AppColors.primary),
+          child: Icon(icon, size: 20, color: context.palette.primary),
         ),
         title: Text(
           title,
@@ -102,7 +102,7 @@ class MoreScreen extends ConsumerWidget {
         ),
         subtitle: Text(
           subtitle,
-          style: TextStyle(fontSize: 10.5, color: Colors.grey.shade600),
+          style: TextStyle(fontSize: 10.5, color: context.palette.textMuted),
         ),
         trailing: const Icon(Icons.chevron_left, size: 18),
         onTap: () => Navigator.of(context).push(
