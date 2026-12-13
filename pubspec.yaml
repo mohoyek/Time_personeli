@@ -32,7 +32,10 @@ dependencies:
 
   # Backup / files
   archive: ^3.6.1
-  file_picker: ^8.1.7
+  # 10.3.3+ compiles its Android module against flutter.compileSdkVersion;
+  # 8.x pinned android-34 and failed ':file_picker:checkDebugAarMetadata'
+  # because flutter_plugin_android_lifecycle now needs API 36.
+  file_picker: ^10.3.10
   share_plus: ^10.1.2
 
 dev_dependencies:
