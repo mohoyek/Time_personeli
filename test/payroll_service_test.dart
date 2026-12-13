@@ -278,6 +278,11 @@ void main() {
     expect(JalaliMonth(1404, 12).addMonths(1), const JalaliMonth(1405, 1));
     expect(JalaliMonth(1404, 1).addMonths(-1), const JalaliMonth(1403, 12));
 
+    // Azar 1404 runs from 2025-11-22 to 2025-12-21.
+    expect(JalaliMonth(1404, 9).lastDay, DateTime(2025, 12, 21));
+    expect(JalaliMonth(1404, 9).contains(DateTime(2025, 11, 23)), isTrue);
+    expect(JalaliMonth(1404, 9).contains(DateTime(2025, 12, 22)), isFalse);
+
     // 2025-03-21 is Nowruz 1404 (Friday), so the Persian week index is 6.
     final DateTime nowruz = DateTime(2025, 3, 21);
     expect(persianWeekdayIndex(nowruz), 6);

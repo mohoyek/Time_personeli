@@ -46,42 +46,45 @@ class JalaliMonth implements Comparable<JalaliMonth> {
 
   String get label => formatMonthLabel(year, month);
 
-  DateTime get firstDay => DateTime(
-        Jalali(year, month, 1).toDateTime().year,
-        Jalali(year, month, 1).toDateTime().month,
-        Jalali(year, month, 1).toDateTime().day,
-      );
+  DateTime get firstDay {
+    final DateTime date = Jalali(year, month, 1).toDateTime();
+    return DateTime(date.year, date.month, date.day);
+  }
 
   /// Number of days in this month, computed from Gregorian differences so
   /// leap years are correct without hardcoding the 29/30 rule.
   int get length {
-    final DateTime start = firstDay;
-    final DateTime nextMonthStart = month == 12
-        ? DateTime(Jalali(year + 1, 1, 1).toDateTime().year,
-            Jalali(year + 1, 1, 1).toDateTime().month, 1)
-        : DateTime(Jalali(year, month + 1, 1).toDateTime().year,
-            Jalali(year, month + 1, 1).toDateTime().month, 1);
-    return nextMonthStart.difference(start).inDays;
+    final Jalali next =
+        month == 12 ? Jalali(year + 1, 1, 1) : Jalali(year, month + 1, 1);
+    final DateTime nextDate = next.toDateTime();
+    final DateTime nextStart =
+        DateTime(nextDate.year, nextDate.month, nextDate.day);
+    // Compare at UTC midnight so DST changes cannot shorten a month.
+    final DateTime startUtc =
+        DateTime.utc(firstDay.year, firstDay.month, firstDay.day);
+    final DateTime nextUtc =
+        DateTime.utc(nextStart.year, nextStart.month, nextStart.day);
+    return nextUtc.difference(startUtc).inDays;
   }
 
-  DateTime get lastDay => DateTime(firstDay.year, firstDay.month, length);
+  DateTime get lastDay {
+    final DateTime date = Jalali(year, month, length).toDateTime();
+    return DateTime(date.year, date.month, date.day);
+  }
 
   List<DateTime> get days {
-    final List<DateTime> result = <DateTime>[];
-    for (int day = 1; day <= length; day++) {
-      result.add(Jalali(year, month, day).toDateTime());
-    }
-    // Normalise to midnight so lookups by DateTime equality work.
-    return result
-        .map((DateTime d) => DateTime(d.year, d.month, d.day))
-        .toList(growable: false);
+    final DateTime start = firstDay;
+    return List<DateTime>.generate(
+      length,
+      (int index) => DateTime(start.year, start.month, start.day + index),
+      growable: false,
+    );
   }
 
-  bool contains(DateTime date) =>
-      date.year == firstDay.year &&
-      date.month == firstDay.month &&
-      date.day >= 1 &&
-      date.day <= length;
+  bool contains(DateTime date) {
+    final DateTime day = DateTime(date.year, date.month, date.day);
+    return !day.isBefore(firstDay) && !day.isAfter(lastDay);
+  }
 
   JalaliMonth addMonths(int delta) {
     final int zeroBased = (year * 12) + (month - 1) + delta;
