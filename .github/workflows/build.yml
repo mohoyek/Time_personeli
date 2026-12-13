@@ -17,6 +17,13 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The Flutter setup script unpacks the SDK ZIP with `unzip`, which the
+      # windows-latest image no longer ships in Git Bash. Without this step it
+      # fails with "unzip: command not found" (exit code 127) before any
+      # Flutter command runs.
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
       - name: Set up Flutter
         uses: subosito/flutter-action@v2
         with:
