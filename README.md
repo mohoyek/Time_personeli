@@ -81,6 +81,10 @@ flutter build appbundle --release
 # output: build/app/outputs/flutter-apk/app-release.apk
 ```
 
+> CI builds the APK with `--debug`, because no keystore is in the repository and
+> CI must not hold signing secrets. A `--release` APK needs your own
+> `android/key.properties` and key store on your machine.
+
 ### iOS (macOS only)
 
 ```bash
@@ -251,6 +255,16 @@ flutter test
 Open the **Actions** tab on GitHub to see the result. A green run means the code resolves,
 analyzes and the payroll tests pass.
 
+`.github/workflows/build.yml` also runs on pushes to `feat/mvp-phase1` and `main`,
+and by hand:
+
+1. `windows` job on `windows-latest`: generates the runners (they are not in the
+   repository), runs `flutter build windows --release`, uploads `windows-release`.
+2. `android` job on `ubuntu-latest`: starts only when `windows` is green (`needs:`),
+   runs `flutter build apk --debug`, uploads `android-apk`.
+
+Download both files from the run page under **Artifacts**.
+
 ---
 
 ## 10. Acceptance checklist
@@ -277,14 +291,17 @@ What was checked and what was not:
 * `flutter pub get` succeeded.
 * `flutter analyze` reported no errors and no warnings (only deprecation info notes).
 * `flutter test` passed all payroll, Jalali-month, tax and snapshot tests.
-* Run: <https://github.com/mohoyek/Time_personeli/actions>
+* `flutter build windows --release` succeeded and produced `windows-release`.
+* `flutter build apk --debug` succeeded and produced `android-apk`.
+* Runs: <https://github.com/mohoyek/Time_personeli/actions>
 
-**Not checked here (needs a machine with an SDK/macOS):**
+**Not checked (needs a running app or a macOS machine):**
 
-* Windows, Android and iOS builds.
 * App startup, every screen, the fast entry flow and the database on a real device.
 * PDF font shaping, print dialogs and Excel opening in Microsoft Excel.
 * Backup, restore and undo on real folders.
+* The iOS build.
+* A signed Android release. CI builds the debug APK only.
 
 Please run `flutter pub get`, `flutter analyze` and `flutter test` locally, then the app,
 and go through the acceptance checklist in section 10.
