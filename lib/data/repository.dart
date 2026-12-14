@@ -91,7 +91,10 @@ class Repository {
   }
 
   Future<int> insertLawVersion(LawVersion version) async {
-    return db.insert('law_versions', version.copyWith(id: null).toDbMap());
+    // `copyWith(id: null)` cannot clear the id (it keeps the old value), so the
+    // id is removed here to let AUTOINCREMENT pick a new one.
+    final Map<String, Object?> values = version.toDbMap()..remove('id');
+    return db.insert('law_versions', values);
   }
 
   /// True when at least one saved month uses this rule version. Such a
