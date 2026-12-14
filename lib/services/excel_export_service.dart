@@ -37,7 +37,8 @@ class ExcelExportService {
       TextCellValue('تاریخ'),
       TextCellValue('روز'),
       TextCellValue('ساعت عادی'),
-      TextCellValue('اضافه‌کاری'),
+      TextCellValue('اضافه‌کاری (دقیقه)'),
+      TextCellValue('اضافه‌کاری (ساعت:دقیقه)'),
       TextCellValue('شب‌کاری'),
       TextCellValue('تعطیل'),
       TextCellValue('مرخصی'),
@@ -49,20 +50,25 @@ class ExcelExportService {
       ..sort((WorkDay a, WorkDay b) => a.date.compareTo(b.date));
 
     double regularTotal = 0;
-    double overtimeTotal = 0;
+    int overtimeTotal = 0;
     double nightTotal = 0;
 
     for (final WorkDay day in sorted) {
       if (month.contains(day.date) == false) continue;
       final Mission? mission = _missionFor(day.date, missions);
       regularTotal += day.regularHours;
-      overtimeTotal += day.overtimeHours;
+      overtimeTotal += day.overtimeMinutes;
       nightTotal += day.nightHours;
       daily.appendRow(<CellValue>[
         TextCellValue(formatDate(day.date)),
         TextCellValue(formatWeekday(day.date)),
         DoubleCellValue(day.regularHours),
-        DoubleCellValue(day.overtimeHours),
+        IntCellValue(day.overtimeMinutes),
+        TextCellValue(
+          day.overtimeMinutes == 0
+              ? ''
+              : formatMinutesCompact(day.overtimeMinutes),
+        ),
         DoubleCellValue(day.nightHours),
         TextCellValue(day.isHoliday ? 'بله' : ''),
         TextCellValue(day.leaveType == null ? '' : leaveTypeLabel(day.leaveType!)),
@@ -76,7 +82,8 @@ class ExcelExportService {
       TextCellValue('جمع'),
       TextCellValue(''),
       DoubleCellValue(regularTotal),
-      DoubleCellValue(overtimeTotal),
+      IntCellValue(overtimeTotal),
+      TextCellValue(''),
       DoubleCellValue(nightTotal),
       TextCellValue(''),
       TextCellValue(''),
@@ -120,7 +127,12 @@ class ExcelExportService {
     text('تاریخ تهیه', formatDateTime(DateTime.now()));
 
     number('ساعت کار عادی', result?.regularHours ?? regularTotal);
-    number('ساعت اضافه‌کاری', result?.overtimeHours ?? overtimeTotal);
+    number('دقیقه اضافه‌کاری',
+        (result?.overtimeMinutes ?? overtimeTotal).toDouble());
+    text(
+      'اضافه‌کاری (ساعت و دقیقه)',
+      formatMinutes(result?.overtimeMinutes ?? overtimeTotal),
+    );
     number('ساعت شب‌کاری', result?.nightHours ?? nightTotal);
     number('روزهای ماموریت', (result?.missionDays ?? 0).toDouble());
     number('روزهای مرخصی با حقوق',

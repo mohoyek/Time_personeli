@@ -15,7 +15,10 @@ import '../models/work_day.dart';
 ///
 /// * dailyRate  = baseSalary / dailyDivisor
 /// * hourlyRate = dailyRate / standardDailyHours
-/// * overtime   = overtimeHours * hourlyRate * overtimeMultiplier
+/// * overtime   = (overtimeMinutes / 60) * hourlyRate * overtimeMultiplier
+///
+/// Overtime enters as whole minutes (`WorkDay.overtimeMinutes`) and is only
+/// converted to hours here; the multiplier and the pricing stay unchanged.
 /// * night      = nightHours * hourlyRate * nightShiftExtraRate
 /// * holiday    = holidayRegularHours * hourlyRate * holidayExtraRate
 /// * mission    = missionDays * per-day allowance
@@ -38,7 +41,7 @@ class PayrollService {
 
     // --- Hour totals -----------------------------------------------------
     double regularHours = 0;
-    double overtimeHours = 0;
+    int overtimeMinutes = 0;
     double nightHours = 0;
     double holidayRegularHours = 0;
     int workedDays = 0;
@@ -47,9 +50,9 @@ class PayrollService {
 
     for (final WorkDay day in days) {
       regularHours += day.regularHours;
-      overtimeHours += day.overtimeHours;
+      overtimeMinutes += day.overtimeMinutes;
       nightHours += day.nightHours;
-      if (day.regularHours > 0 || day.overtimeHours > 0) workedDays += 1;
+      if (day.regularHours > 0 || day.overtimeMinutes > 0) workedDays += 1;
       if (day.isHoliday) holidayRegularHours += day.regularHours;
 
       final bool onMission = _isOnMission(day, missions);
@@ -99,6 +102,7 @@ class PayrollService {
     final int seniorityPay =
         (baseSalary * parameters.seniorityAnnualRate * parameters.seniorityYears)
             .round();
+    final double overtimeHours = overtimeMinutes / 60;
     final int overtimePay =
         (overtimeHours * hourlyRate * parameters.overtimeMultiplier).round();
     final int nightShiftPay =
@@ -152,6 +156,7 @@ class PayrollService {
       paidLeaveDays: paidLeaveDays,
       unpaidLeaveDays: unpaidLeaveDays,
       regularHours: _round2(regularHours),
+      overtimeMinutes: overtimeMinutes,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),

@@ -217,7 +217,7 @@ class PayrollScreen extends ConsumerWidget {
     final List<List<String>> items = <List<String>>[
       <String>['روز کارکرد', toPersianDigits(result.workedDays)],
       <String>['ساعت عادی', formatHours(result.regularHours)],
-      <String>['اضافه‌کاری', formatHours(result.overtimeHours)],
+      <String>['اضافه‌کاری', formatMinutes(result.overtimeMinutes)],
       <String>['شب‌کاری', formatHours(result.nightHours)],
       <String>['ماموریت', toPersianDigits(result.missionDays)],
       <String>['مرخصی', toPersianDigits(result.paidLeaveDays)],

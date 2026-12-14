@@ -202,7 +202,7 @@ class WorkLogScreen extends ConsumerWidget {
               child: _summaryItem(
                 palette,
                 'اضافه‌کاری',
-                totals == null ? '-' : '${formatHours(totals.overtimeHours)} ساعت',
+                totals == null ? '-' : formatMinutes(totals.overtimeMinutes),
               ),
             ),
             Expanded(
@@ -270,7 +270,7 @@ class _DayCell extends StatelessWidget {
   Widget build(BuildContext context) {
     final AppPalette palette = context.palette;
     final bool hasHours =
-        entry != null && (entry!.regularHours > 0 || entry!.overtimeHours > 0);
+        entry != null && (entry!.regularHours > 0 || entry!.overtimeMinutes > 0);
     final bool holiday = entry?.isHoliday ?? false;
 
     Color background = palette.surface;

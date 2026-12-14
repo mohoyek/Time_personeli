@@ -90,7 +90,7 @@ class AppDatabase {
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         date TEXT NOT NULL UNIQUE,
         regular_hours REAL NOT NULL DEFAULT 0,
-        overtime_hours REAL NOT NULL DEFAULT 0,
+        overtime_minutes INTEGER NOT NULL DEFAULT 0,
         night_hours REAL NOT NULL DEFAULT 0,
         is_holiday INTEGER NOT NULL DEFAULT 0,
         leave_type TEXT,
@@ -145,6 +145,48 @@ class AppDatabase {
       if (!await _columnExists(db, 'law_versions', 'updated_at')) {
         await db.execute(
           "ALTER TABLE law_versions ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
+        );
+      }
+    }
+
+    if (oldVersion < 4) {
+      // Schema 4 stores overtime as whole minutes. The table is rebuilt instead
+      // of running ALTER TABLE ... DROP COLUMN, because older Android SQLite
+      // builds do not support DROP COLUMN. The old hours column is dropped
+      // after its values are copied and rounded to the nearest minute.
+      final bool hasHours = await _columnExists(db, 'work_days', 'overtime_hours');
+      final bool hasMinutes =
+          await _columnExists(db, 'work_days', 'overtime_minutes');
+      if (hasHours && !hasMinutes) {
+        await db.execute('''
+          CREATE TABLE work_days_v4 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            date TEXT NOT NULL UNIQUE,
+            regular_hours REAL NOT NULL DEFAULT 0,
+            overtime_minutes INTEGER NOT NULL DEFAULT 0,
+            night_hours REAL NOT NULL DEFAULT 0,
+            is_holiday INTEGER NOT NULL DEFAULT 0,
+            leave_type TEXT,
+            mission_id INTEGER REFERENCES missions(id) ON DELETE SET NULL,
+            note TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL
+          )
+        ''');
+        await db.execute('''
+          INSERT INTO work_days_v4 (
+            id, date, regular_hours, overtime_minutes, night_hours,
+            is_holiday, leave_type, mission_id, note, updated_at
+          )
+          SELECT
+            id, date, regular_hours,
+            CAST(ROUND(overtime_hours * 60) AS INTEGER), night_hours,
+            is_holiday, leave_type, mission_id, note, updated_at
+          FROM work_days
+        ''');
+        await db.execute('DROP TABLE work_days');
+        await db.execute('ALTER TABLE work_days_v4 RENAME TO work_days');
+        await db.execute(
+          'CREATE INDEX IF NOT EXISTS idx_work_days_date ON work_days(date)',
         );
       }
     }

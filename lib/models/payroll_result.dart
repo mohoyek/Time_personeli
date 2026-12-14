@@ -42,6 +42,7 @@ class PayrollResult {
     required this.paidLeaveDays,
     required this.unpaidLeaveDays,
     required this.regularHours,
+    required this.overtimeMinutes,
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -77,6 +78,10 @@ class PayrollResult {
   final int paidLeaveDays;
   final int unpaidLeaveDays;
   final double regularHours;
+
+  /// Overtime in whole minutes. This is the stored unit; [overtimeHours] is
+  /// only kept for hour totals and is derived from it.
+  final int overtimeMinutes;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -185,6 +190,7 @@ class PayrollResult {
         'paidLeaveDays': paidLeaveDays,
         'unpaidLeaveDays': unpaidLeaveDays,
         'regularHours': regularHours,
+        'overtimeMinutes': overtimeMinutes,
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -225,6 +231,10 @@ class PayrollResult {
       paidLeaveDays: i('paidLeaveDays'),
       unpaidLeaveDays: i('unpaidLeaveDays'),
       regularHours: d('regularHours'),
+      // A snapshot saved before schema 4 only holds hours.
+      overtimeMinutes: json['overtimeMinutes'] != null
+          ? i('overtimeMinutes')
+          : (d('overtimeHours') * 60).round(),
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

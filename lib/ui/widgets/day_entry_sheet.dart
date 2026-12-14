@@ -70,7 +70,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       _hadEntry = day != null;
       if (day != null) {
         _regular.text = _hoursText(day.regularHours);
-        _overtime.text = _hoursText(day.overtimeHours);
+        _overtime.text = _minutesText(day.overtimeMinutes);
         _night.text = _hoursText(day.nightHours);
         _note.text = day.note;
         _holiday = day.isHoliday;
@@ -81,7 +81,9 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   }
 
   String _hoursText(double value) =>
-      value == 0 ? '' : formatNumber(value, decimals: 2).replaceAll('٬', '');
+      value == 0 ? '' : formatNumber(value, decimals: 2);
+
+  String _minutesText(int value) => value == 0 ? '' : formatNumber(value);
 
   Future<void> _persist(WorkDay day) async {
     setState(() => _saving = true);
@@ -102,7 +104,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     final WorkDay day = WorkDay(
       date: widget.date,
       regularHours: parseDecimal(_regular.text),
-      overtimeHours: parseDecimal(_overtime.text),
+      overtimeMinutes: parseInteger(_overtime.text),
       nightHours: parseDecimal(_night.text),
       isHoliday: _holiday,
       leaveType: _leave,
@@ -119,7 +121,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
 
   Future<void> _applyPreset({
     double regular = 0,
-    double overtime = 0,
+    int overtimeMinutes = 0,
     double night = 0,
     bool holiday = false,
     LeaveType? leave,
@@ -128,7 +130,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       WorkDay(
         date: widget.date,
         regularHours: regular,
-        overtimeHours: overtime,
+        overtimeMinutes: overtimeMinutes,
         nightHours: night,
         isHoliday: holiday,
         leaveType: leave,
@@ -228,9 +230,9 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                       _preset(context, '۸ ساعت',
                           () => _applyPreset(regular: 8)),
                       _preset(context, '۸ + ۲',
-                          () => _applyPreset(regular: 8, overtime: 2)),
+                          () => _applyPreset(regular: 8, overtimeMinutes: 120)),
                       _preset(context, '۱۰ ساعت',
-                          () => _applyPreset(regular: 8, overtime: 2)),
+                          () => _applyPreset(regular: 8, overtimeMinutes: 120)),
                       _preset(context, 'شب‌کاری',
                           () => _applyPreset(regular: 8, night: 4)),
                       _preset(context, 'تعطیل',
@@ -250,9 +252,9 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                       ),
                       const SizedBox(width: 8),
                       Expanded(
-                        child: _hoursField(
+                        child: _minutesField(
                           controller: _overtime,
-                          label: 'اضافه‌کاری',
+                          label: 'اضافه‌کاری (دقیقه)',
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -353,6 +355,19 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
         color: palette.primary,
         fontWeight: FontWeight.w600,
       ),
+    );
+  }
+
+  Widget _minutesField({
+    required TextEditingController controller,
+    required String label,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      textAlign: TextAlign.center,
+      inputFormatters: const <TextInputFormatter>[ThousandsInputFormatter()],
+      decoration: InputDecoration(labelText: label, hintText: '۰'),
     );
   }
 

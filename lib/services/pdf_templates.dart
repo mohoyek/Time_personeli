@@ -218,7 +218,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
     final List<List<String>> items = <List<String>>[
       <String>['روز کارکرد', toPersianDigits(result.workedDays)],
       <String>['ساعت عادی', formatHours(result.regularHours)],
-      <String>['اضافه‌کاری', formatHours(result.overtimeHours)],
+      <String>['اضافه‌کاری', formatMinutes(result.overtimeMinutes)],
       <String>['شب‌کاری', formatHours(result.nightHours)],
       <String>['ماموریت', '${toPersianDigits(result.missionDays)} روز'],
     ];
@@ -271,7 +271,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
               formatDate(day.date),
               formatWeekday(day.date),
               formatHours(day.regularHours),
-              formatHours(day.overtimeHours),
+              formatMinutesCompact(day.overtimeMinutes),
               formatHours(day.nightHours),
               day.isHoliday ? 'بله' : '-',
               day.leaveType == null ? '-' : leaveTypeLabel(day.leaveType!),

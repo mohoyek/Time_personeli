@@ -59,6 +59,7 @@ void main() {
       paidLeaveDays: 0,
       unpaidLeaveDays: 0,
       regularHours: 0,
+      overtimeMinutes: 0,
       overtimeHours: 0,
       nightHours: 0,
       holidayHours: 0,

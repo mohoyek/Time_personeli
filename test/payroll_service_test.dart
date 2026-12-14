@@ -39,7 +39,7 @@ void main() {
   WorkDay day(
     int index, {
     double regular = 0,
-    double overtime = 0,
+    int overtimeMinutes = 0,
     double night = 0,
     bool holiday = false,
     LeaveType? leave,
@@ -48,7 +48,7 @@ void main() {
       WorkDay(
         date: days[index],
         regularHours: regular,
-        overtimeHours: overtime,
+        overtimeMinutes: overtimeMinutes,
         nightHours: night,
         isHoliday: holiday,
         leaveType: leave,
@@ -62,8 +62,8 @@ void main() {
       parameters: baseParameters(),
       ruleVersionLabel: 'test',
       workDays: <WorkDay>[
-        day(1, regular: 8, overtime: 6, night: 4),
-        day(2, regular: 8, overtime: 4, night: 2, holiday: true),
+        day(1, regular: 8, overtimeMinutes: 360, night: 4),
+        day(2, regular: 8, overtimeMinutes: 240, night: 2, holiday: true),
         day(3, leave: LeaveType.paid),
       ],
       missions: <Mission>[
@@ -189,7 +189,7 @@ void main() {
   test('a rule change never alters an already saved month', () {
     final LawParameters original = baseParameters();
     final List<WorkDay> workDays = <WorkDay>[
-      day(1, regular: 8, overtime: 8),
+      day(1, regular: 8, overtimeMinutes: 480),
     ];
     final PayrollResult first = service.calculate(
       month: month,
@@ -234,7 +234,7 @@ void main() {
       month: month,
       parameters: baseParameters(),
       ruleVersionLabel: 'test',
-      workDays: <WorkDay>[day(0, regular: 8, overtime: 2, night: 1)],
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 120, night: 1)],
       missions: const <Mission>[],
     );
     final PayrollResult copy = PayrollResult.decode(result.encode());

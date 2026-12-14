@@ -61,7 +61,7 @@ class DashboardScreen extends ConsumerWidget {
                     label: 'اضافه‌کاری',
                     value: result == null
                         ? '-'
-                        : '${formatHours(result.overtimeHours)} ساعت',
+                        : formatMinutes(result.overtimeMinutes),
                     hint: result == null
                         ? null
                         : 'شب‌کاری ${formatHours(result.nightHours)} ساعت',
@@ -243,8 +243,8 @@ class DashboardScreen extends ConsumerWidget {
 
   String _daySubtitle(WorkDay day) {
     final List<String> parts = <String>[formatWeekday(day.date)];
-    if (day.overtimeHours > 0) {
-      parts.add('اضافه‌کاری ${formatHours(day.overtimeHours)}');
+    if (day.overtimeMinutes > 0) {
+      parts.add('اضافه‌کاری ${formatMinutes(day.overtimeMinutes)}');
     }
     if (day.nightHours > 0) {
       parts.add('شب‌کاری ${formatHours(day.nightHours)}');
