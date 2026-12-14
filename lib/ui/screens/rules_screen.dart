@@ -134,7 +134,7 @@ class RulesScreen extends ConsumerWidget {
 
     try {
       await service.delete(id);
-    } on LawVersionInUseException catch (error) {
+    } on LawVersionInUseException catch (_) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(LawVersionInUseException.message)));
