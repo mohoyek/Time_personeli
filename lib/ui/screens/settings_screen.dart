@@ -5,11 +5,12 @@ import '../../core/app_info.dart';
 import '../../core/format.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
+import '../../services/attendance_service.dart';
 import '../theme.dart';
 import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
-/// Personal details used in the PDF header and (phase 2) the payslip.
+/// Personal details, appearance, attendance settings and print options.
 class SettingsScreen extends ConsumerStatefulWidget {
   const SettingsScreen({super.key});
 
@@ -25,10 +26,15 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _insurance = TextEditingController();
   final TextEditingController _printNote = TextEditingController();
   final TextEditingController _copies = TextEditingController(text: '1');
+  final TextEditingController _dailyRequired = TextEditingController();
+  final TextEditingController _monthlyRequired = TextEditingController();
+  final TextEditingController _breakMinutes = TextEditingController();
 
   bool _loading = true;
   bool _saving = false;
   AppThemeMode _themeMode = AppThemeMode.system;
+  WorkEntryMode _entryMode = WorkEntryMode.manual;
+  OvertimeBasis _overtimeBasis = OvertimeBasis.daily;
 
   @override
   void initState() {
@@ -47,8 +53,13 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _personnel.text = settings.personnelCode;
       _insurance.text = settings.insuranceNumber;
       _printNote.text = settings.printNote;
-      _copies.text = settings.printCopies.toString();
+      _copies.text = formatNumber(settings.printCopies);
+      _dailyRequired.text = formatNumber(settings.dailyRequiredMinutes);
+      _monthlyRequired.text = formatNumber(settings.monthlyRequiredMinutes);
+      _breakMinutes.text = formatNumber(settings.defaultBreakMinutes);
       _themeMode = settings.themeMode;
+      _entryMode = settings.workEntryMode;
+      _overtimeBasis = settings.overtimeBasis;
       _loading = false;
     });
   }
@@ -62,6 +73,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _insurance.dispose();
     _printNote.dispose();
     _copies.dispose();
+    _dailyRequired.dispose();
+    _monthlyRequired.dispose();
+    _breakMinutes.dispose();
     super.dispose();
   }
 
@@ -81,6 +95,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             printNote: _printNote.text.trim(),
             printCopies: parseInteger(_copies.text).clamp(1, 9),
             themeMode: _themeMode,
+            workEntryMode: _entryMode,
+            dailyRequiredMinutes:
+                parseInteger(_dailyRequired.text).clamp(0, 1440),
+            monthlyRequiredMinutes:
+                parseInteger(_monthlyRequired.text).clamp(0, 744 * 60),
+            defaultBreakMinutes:
+                parseInteger(_breakMinutes.text).clamp(0, 1440),
+            overtimeBasis: _overtimeBasis,
           ),
         );
     if (!mounted) return;
@@ -111,11 +133,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             ? const Center(child: CircularProgressIndicator())
             : ListView(
                 children: <Widget>[
-                  const Text(
-                    'اطلاعات شخصی',
-                    style:
-                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
+                  const _SectionTitle('اطلاعات شخصی'),
                   const SizedBox(height: 8),
                   _field(_name, 'نام و نام خانوادگی'),
                   const SizedBox(height: 10),
@@ -127,11 +145,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 10),
                   _field(_insurance, 'شماره بیمه (اختیاری)'),
                   const SizedBox(height: 20),
-                  const Text(
-                    'ظاهر برنامه',
-                    style:
-                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
-                  ),
+                  const _SectionTitle('ظاهر برنامه'),
                   const SizedBox(height: 8),
                   Card(
                     child: Padding(
@@ -182,11 +196,105 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                     ),
                   ),
                   const SizedBox(height: 20),
-                  const Text(
-                    'چاپ',
-                    style:
-                        TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+                  const _SectionTitle('تنظیمات حضور و اضافه‌کاری'),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const Text(
+                            'نوع ثبت کارکرد',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<WorkEntryMode>(
+                            showSelectedIcon: false,
+                            segments: const <ButtonSegment<WorkEntryMode>>[
+                              ButtonSegment<WorkEntryMode>(
+                                value: WorkEntryMode.manual,
+                                label: Text('دستی'),
+                              ),
+                              ButtonSegment<WorkEntryMode>(
+                                value: WorkEntryMode.attendance,
+                                label: Text('ورود و خروج'),
+                              ),
+                            ],
+                            selected: <WorkEntryMode>{_entryMode},
+                            onSelectionChanged: (Set<WorkEntryMode> value) =>
+                                setState(() => _entryMode = value.first),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _entryMode == WorkEntryMode.attendance
+                                ? 'ساعت ورود و خروج و مدت استراحت ثبت می‌شود. '
+                                    'روزهای قدیمی که ساعت ندارند، دستی می‌مانند.'
+                                : 'ساعت کارکرد و اضافه‌کاری را خودتان وارد می‌کنید.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.7,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          const Text(
+                            'مبنای اضافه‌کاری',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 8),
+                          SegmentedButton<OvertimeBasis>(
+                            showSelectedIcon: false,
+                            segments: const <ButtonSegment<OvertimeBasis>>[
+                              ButtonSegment<OvertimeBasis>(
+                                value: OvertimeBasis.daily,
+                                label: Text('روزانه'),
+                              ),
+                              ButtonSegment<OvertimeBasis>(
+                                value: OvertimeBasis.monthly,
+                                label: Text('ماهانه'),
+                              ),
+                            ],
+                            selected: <OvertimeBasis>{_overtimeBasis},
+                            onSelectionChanged: (Set<OvertimeBasis> value) =>
+                                setState(() => _overtimeBasis = value.first),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            'روزانه: هر روز، ساعت‌های بیش از نیاز روز. '
+                            'ماهانه: جمع ساعت‌های ماه منهای نیاز ماه.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.7,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                          const SizedBox(height: 14),
+                          _minutesField(
+                            _dailyRequired,
+                            'نیاز روزانه (دقیقه)',
+                            hint: 'پیش‌فرض ۴۸۰ دقیقه (۸ ساعت)',
+                          ),
+                          const SizedBox(height: 10),
+                          _minutesField(
+                            _monthlyRequired,
+                            'نیاز ماهانه (دقیقه)',
+                            hint: 'پیش‌فرض ۱۰٬۵۶۰ دقیقه (۱۷۶ ساعت)',
+                          ),
+                          const SizedBox(height: 10),
+                          _minutesField(
+                            _breakMinutes,
+                            'استراحت پیش‌فرض هر روز (دقیقه)',
+                            hint: 'اگر برای یک روز چیز دیگری وارد نشود',
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
+                  const SizedBox(height: 20),
+                  const _SectionTitle('چاپ'),
                   const SizedBox(height: 8),
                   _field(_printNote, 'یادداشت پایین برگه چاپ'),
                   const SizedBox(height: 10),
@@ -245,6 +353,39 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? const <TextInputFormatter>[ThousandsInputFormatter()]
           : null,
       decoration: InputDecoration(labelText: label),
+    );
+  }
+
+  Widget _minutesField(
+    TextEditingController controller,
+    String label, {
+    String? hint,
+  }) {
+    return TextField(
+      controller: controller,
+      keyboardType: TextInputType.number,
+      inputFormatters: const <TextInputFormatter>[ThousandsInputFormatter()],
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        helperText: controller.text.isEmpty
+            ? null
+            : formatMinutes(parseInteger(controller.text)),
+      ),
+    );
+  }
+}
+
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
     );
   }
 }

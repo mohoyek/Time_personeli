@@ -1,4 +1,5 @@
 import '../data/repository.dart';
+import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/law_version.dart';
@@ -6,6 +7,7 @@ import '../models/mission.dart';
 import '../models/monthly_calc.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
+import 'attendance_service.dart';
 import 'payroll_service.dart';
 
 /// Glue between the database and the pure [PayrollService].
@@ -33,11 +35,13 @@ class MonthPayrollService {
       month.firstDay,
       month.lastDay,
     );
+    final AppSettings settings = await repository.loadSettings();
     return PayrollInputs(
       month: month,
       lawVersion: version,
       workDays: workDays,
       missions: missions,
+      settings: settings,
     );
   }
 
@@ -51,13 +55,23 @@ class MonthPayrollService {
     final LawVersion? version = inputs.lawVersion;
     final LawParameters parameters =
         version?.parameters ?? LawParameters.initial();
+    final AppSettings settings = inputs.settings;
+    final AttendanceMonth month = AttendanceMonth.fromDays(
+      inputs.workDays,
+      settings: settings,
+    );
+
     return _payroll.calculate(
       month: inputs.month,
       parameters: parameters,
-      workDays: inputs.workDays,
+      workDays: month.engineDays,
       missions: inputs.missions,
       ruleVersionLabel: version?.label ?? 'پیش‌فرض داخلی',
       computedAt: DateTime.now(),
+      overtimeMinutes: month.breakdown.minutesFor(settings.overtimeBasis),
+      dailyBasisOvertimeMinutes: month.breakdown.dailyBasisMinutes,
+      monthlyBasisOvertimeMinutes: month.breakdown.monthlyBasisMinutes,
+      overtimeBasis: settings.overtimeBasis.name,
     );
   }
 
@@ -91,13 +105,85 @@ class PayrollInputs {
     required this.lawVersion,
     required this.workDays,
     required this.missions,
+    this.settings = const AppSettings(),
   });
 
   final JalaliMonth month;
   final LawVersion? lawVersion;
   final List<WorkDay> workDays;
   final List<Mission> missions;
+  final AppSettings settings;
 
   LawParameters get parameters =>
       lawVersion?.parameters ?? LawParameters.initial();
+}
+
+/// Turns the stored rows of one month into payroll input.
+///
+/// * A row with clock-in and clock-out is an attendance row: its worked minutes
+///   come from the times, and its regular hours are capped at the daily
+///   requirement.
+/// * Any other row is a manual row and keeps its typed hours and minutes.
+/// * Overtime comes from the selected basis (daily or monthly) as one total, so
+///   the engine never sees two different values.
+class AttendanceMonth {
+  const AttendanceMonth({
+    required this.engineDays,
+    required this.breakdown,
+    required this.attendanceDayCount,
+    required this.manualDayCount,
+  });
+
+  /// Rows for [PayrollService]: overtime is removed and passed as one total.
+  final List<WorkDay> engineDays;
+  final OvertimeBreakdown breakdown;
+  final int attendanceDayCount;
+  final int manualDayCount;
+
+  factory AttendanceMonth.fromDays(
+    List<WorkDay> days, {
+    required AppSettings settings,
+  }) {
+    final List<int> attendanceWorked = <int>[];
+    int manualWorked = 0;
+    int manualOvertime = 0;
+    int attendanceDays = 0;
+    int manualDays = 0;
+    final List<WorkDay> engineDays = <WorkDay>[];
+
+    for (final WorkDay day in days) {
+      final AttendanceDay? attendance =
+          day.attendance(fallbackBreakMinutes: settings.defaultBreakMinutes);
+      if (attendance == null) {
+        manualDays += 1;
+        manualOvertime += day.overtimeMinutes;
+        manualWorked +=
+            (day.regularHours * 60).round() + day.overtimeMinutes;
+        engineDays.add(day.copyWith(overtimeMinutes: 0));
+        continue;
+      }
+      attendanceDays += 1;
+      attendanceWorked.add(attendance.workedMinutes);
+      engineDays.add(
+        day.copyWith(
+          regularHours:
+              attendance.regularMinutes(settings.dailyRequiredMinutes) / 60,
+          overtimeMinutes: 0,
+        ),
+      );
+    }
+
+    return AttendanceMonth(
+      engineDays: engineDays,
+      breakdown: OvertimeBreakdown.compute(
+        attendanceWorkedMinutes: attendanceWorked,
+        manualWorkedMinutes: manualWorked,
+        manualOvertimeMinutes: manualOvertime,
+        dailyRequiredMinutes: settings.dailyRequiredMinutes,
+        monthlyRequiredMinutes: settings.monthlyRequiredMinutes,
+      ),
+      attendanceDayCount: attendanceDays,
+      manualDayCount: manualDays,
+    );
+  }
 }

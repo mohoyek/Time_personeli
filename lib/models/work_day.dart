@@ -1,5 +1,6 @@
 import '../core/format.dart';
 import '../core/labels.dart';
+import '../services/attendance_service.dart';
 
 enum LeaveType { paid, sick, unpaid }
 
@@ -19,6 +20,9 @@ class WorkDay {
     this.leaveType,
     this.missionId,
     this.note = '',
+    this.clockInMinutes,
+    this.clockOutMinutes,
+    this.breakMinutes,
     required this.updatedAt,
   });
 
@@ -31,7 +35,40 @@ class WorkDay {
   final LeaveType? leaveType;
   final int? missionId;
   final String note;
+
+  /// Minutes from midnight (0..1439). Null in manual mode.
+  final int? clockInMinutes;
+  final int? clockOutMinutes;
+
+  /// Per-day break in minutes. Null means "use the default from settings".
+  final int? breakMinutes;
+
   final DateTime updatedAt;
+
+  /// A row with both clock values is an attendance row, whatever the current
+  /// entry mode is. This keeps a hybrid month readable.
+  bool get isAttendance => clockInMinutes != null && clockOutMinutes != null;
+
+  /// Worked minutes for a table or a calendar cell: an attendance row uses its
+  /// clock times, a manual row uses its hours plus minutes.
+  int displayWorkedMinutes({required int fallbackBreakMinutes}) {
+    final AttendanceDay? times =
+        attendance(fallbackBreakMinutes: fallbackBreakMinutes);
+    if (times != null) return times.workedMinutes;
+    return (regularHours * 60).round() + overtimeMinutes;
+  }
+
+  /// Attendance numbers of this row, or null for a manual row.
+  AttendanceDay? attendance({required int fallbackBreakMinutes}) {
+    final int? start = clockInMinutes;
+    final int? end = clockOutMinutes;
+    if (start == null || end == null) return null;
+    return AttendanceDay(
+      clockInMinutes: start,
+      clockOutMinutes: end,
+      breakMinutes: breakMinutes ?? fallbackBreakMinutes,
+    );
+  }
 
   /// Overtime in hours, derived from [overtimeMinutes] for pricing and for
   /// hour totals in tables.
@@ -44,6 +81,8 @@ class WorkDay {
       !isHoliday &&
       leaveType == null &&
       missionId == null &&
+      clockInMinutes == null &&
+      clockOutMinutes == null &&
       note.isEmpty;
 
   double get totalHours => regularHours + overtimeHours;
@@ -58,9 +97,14 @@ class WorkDay {
     LeaveType? leaveType,
     int? missionId,
     String? note,
+    int? clockInMinutes,
+    int? clockOutMinutes,
+    int? breakMinutes,
     DateTime? updatedAt,
     bool clearLeaveType = false,
     bool clearMission = false,
+    bool clearAttendance = false,
+    bool clearBreak = false,
   }) =>
       WorkDay(
         id: id ?? this.id,
@@ -72,6 +116,12 @@ class WorkDay {
         leaveType: clearLeaveType ? null : (leaveType ?? this.leaveType),
         missionId: clearMission ? null : (missionId ?? this.missionId),
         note: note ?? this.note,
+        clockInMinutes:
+            clearAttendance ? null : (clockInMinutes ?? this.clockInMinutes),
+        clockOutMinutes: clearAttendance
+            ? null
+            : (clockOutMinutes ?? this.clockOutMinutes),
+        breakMinutes: clearBreak ? null : (breakMinutes ?? this.breakMinutes),
         updatedAt: updatedAt ?? this.updatedAt,
       );
 
@@ -85,6 +135,9 @@ class WorkDay {
         'leave_type': leaveType?.name,
         'mission_id': missionId,
         'note': note,
+        'clock_in_minutes': clockInMinutes,
+        'clock_out_minutes': clockOutMinutes,
+        'break_minutes': breakMinutes,
         'updated_at': updatedAt.toIso8601String(),
       };
 
@@ -98,6 +151,9 @@ class WorkDay {
         leaveType: leaveTypeFromName(map['leave_type'] as String?),
         missionId: map['mission_id'] as int?,
         note: (map['note'] as String?) ?? '',
+        clockInMinutes: (map['clock_in_minutes'] as num?)?.toInt(),
+        clockOutMinutes: (map['clock_out_minutes'] as num?)?.toInt(),
+        breakMinutes: (map['break_minutes'] as num?)?.toInt(),
         updatedAt: DateTime.tryParse((map['updated_at'] as String?) ?? '') ??
             DateTime(2000),
       );

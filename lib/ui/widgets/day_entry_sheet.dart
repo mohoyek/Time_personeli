@@ -4,10 +4,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/labels.dart';
+import '../../models/app_settings.dart';
 import '../../models/jalali_month.dart';
 import '../../models/mission.dart';
 import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
+import '../../services/attendance_service.dart';
 import '../theme.dart';
 import 'number_input_formatter.dart';
 
@@ -38,6 +40,10 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   final TextEditingController _overtime = TextEditingController();
   final TextEditingController _night = TextEditingController();
   final TextEditingController _note = TextEditingController();
+  final TextEditingController _break = TextEditingController();
+
+  int? _clockIn;
+  int? _clockOut;
 
   bool _holiday = false;
   LeaveType? _leave;
@@ -58,6 +64,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     _overtime.dispose();
     _night.dispose();
     _note.dispose();
+    _break.dispose();
     super.dispose();
   }
 
@@ -76,6 +83,10 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
         _holiday = day.isHoliday;
         _leave = day.leaveType;
         _missionId = day.missionId;
+        _clockIn = day.clockInMinutes;
+        _clockOut = day.clockOutMinutes;
+        _break.text =
+            day.breakMinutes == null ? '' : formatNumber(day.breakMinutes!);
       }
     });
   }
@@ -100,16 +111,58 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     );
   }
 
+  /// Opens a time picker and stores the result as minutes from midnight.
+  Future<void> _pickTime({required bool isStart}) async {
+    final DateTime now = DateTime.now();
+    final int current = (isStart ? _clockIn : _clockOut) ??
+        (now.hour * 60 + now.minute);
+    final TimeOfDay? picked = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
+      helpText: isStart ? 'ساعت ورود' : 'ساعت خروج',
+    );
+    if (picked == null) return;
+    setState(() {
+      final int value = picked.hour * 60 + picked.minute;
+      if (isStart) {
+        _clockIn = value;
+      } else {
+        _clockOut = value;
+      }
+    });
+  }
+
+  void _setNow({required bool isStart}) {
+    final DateTime now = DateTime.now();
+    final int value = now.hour * 60 + now.minute;
+    setState(() {
+      if (isStart) {
+        _clockIn = value;
+      } else {
+        _clockOut = value;
+      }
+    });
+  }
+
   Future<void> _saveForm() async {
+    final AppSettings settings = ref.read(settingsProvider);
+    final bool hasClock = _clockIn != null && _clockOut != null;
+    final bool attendanceRow = settings.usesAttendance && hasClock;
     final WorkDay day = WorkDay(
       date: widget.date,
-      regularHours: parseDecimal(_regular.text),
-      overtimeMinutes: parseInteger(_overtime.text),
+      regularHours:
+          attendanceRow ? 0 : parseDecimal(_regular.text),
+      overtimeMinutes: attendanceRow ? 0 : parseInteger(_overtime.text),
       nightHours: parseDecimal(_night.text),
       isHoliday: _holiday,
       leaveType: _leave,
       missionId: _missionId,
       note: _note.text.trim(),
+      clockInMinutes: attendanceRow ? _clockIn : null,
+      clockOutMinutes: attendanceRow ? _clockOut : null,
+      breakMinutes: attendanceRow && _break.text.trim().isNotEmpty
+          ? parseInteger(_break.text)
+          : null,
       updatedAt: DateTime.now(),
     );
     if (day.isEmptyEntry) {
@@ -174,6 +227,20 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     final JalaliMonth month = ref.watch(selectedMonthProvider);
     final List<Mission> missions =
         ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
+    final AppSettings settings = ref.watch(settingsProvider);
+    final bool attendanceMode = settings.usesAttendance;
+    final bool hasClock = _clockIn != null && _clockOut != null;
+    final int effectiveBreak = _break.text.trim().isEmpty
+        ? settings.defaultBreakMinutes
+        : parseInteger(_break.text);
+    final AttendanceDay? attendance = hasClock
+        ? AttendanceDay(
+            clockInMinutes: _clockIn!,
+            clockOutMinutes: _clockOut!,
+            breakMinutes: effectiveBreak,
+          )
+        : null;
+    final bool showHours = !attendanceMode || !hasClock;
 
     return Padding(
       padding: EdgeInsets.only(
@@ -223,7 +290,12 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  Wrap(
+                  if (attendanceMode) ...<Widget>[
+                    _attendanceBlock(palette, settings, attendance),
+                    const SizedBox(height: 14),
+                  ],
+                  if (!attendanceMode)
+                    Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: <Widget>[
@@ -241,31 +313,33 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                           () => _applyPreset(leave: LeaveType.paid)),
                     ],
                   ),
-                  const SizedBox(height: 16),
-                  Row(
-                    children: <Widget>[
-                      Expanded(
-                        child: _hoursField(
-                          controller: _regular,
-                          label: 'ساعت عادی',
+                  if (showHours) ...<Widget>[
+                    const SizedBox(height: 16),
+                    Row(
+                      children: <Widget>[
+                        Expanded(
+                          child: _hoursField(
+                            controller: _regular,
+                            label: 'ساعت عادی',
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _minutesField(
-                          controller: _overtime,
-                          label: 'اضافه‌کاری (دقیقه)',
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _minutesField(
+                            controller: _overtime,
+                            label: 'اضافه‌کاری (دقیقه)',
+                          ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: _hoursField(
-                          controller: _night,
-                          label: 'شب‌کاری',
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _hoursField(
+                            controller: _night,
+                            label: 'شب‌کاری',
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 8),
                   SwitchListTile.adaptive(
                     contentPadding: EdgeInsets.zero,
@@ -354,6 +428,96 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       labelStyle: TextStyle(
         color: palette.primary,
         fontWeight: FontWeight.w600,
+      ),
+    );
+  }
+
+  /// Clock-in / clock-out block, shown in attendance mode.
+  Widget _attendanceBlock(
+    AppPalette palette,
+    AppSettings settings,
+    AttendanceDay? attendance,
+  ) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Row(
+          children: <Widget>[
+            Expanded(
+              child: _timeField(
+                label: 'ورود',
+                minutes: _clockIn,
+                onTap: () => _pickTime(isStart: true),
+                onNow: () => _setNow(isStart: true),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _timeField(
+                label: 'خروج',
+                minutes: _clockOut,
+                onTap: () => _pickTime(isStart: false),
+                onNow: () => _setNow(isStart: false),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        TextField(
+          controller: _break,
+          keyboardType: TextInputType.number,
+          inputFormatters: const <TextInputFormatter>[ThousandsInputFormatter()],
+          decoration: InputDecoration(
+            labelText: 'استراحت (دقیقه)',
+            hintText: formatNumber(settings.defaultBreakMinutes),
+          ),
+        ),
+        if (attendance != null) ...<Widget>[
+          const SizedBox(height: 8),
+          Text(
+            'کارکرد: ${formatMinutes(attendance.workedMinutes)}'
+            '${attendance.isOvernight ? ' • شیفت شب' : ''}',
+            style: TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w700,
+              color: palette.primary,
+            ),
+          ),
+          if (attendance.looksWrong) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              attendance.hasSameTime
+                  ? 'ساعت ورود و خروج یکسان است؛ کارکرد صفر می‌شود.'
+                  : 'کارکرد بیش از ۱۶ ساعت است؛ احتمال اشتباه وجود دارد.',
+              style: TextStyle(fontSize: 11, color: palette.noticeText),
+            ),
+          ],
+        ],
+      ],
+    );
+  }
+
+  Widget _timeField({
+    required String label,
+    required int? minutes,
+    required VoidCallback onTap,
+    required VoidCallback onNow,
+  }) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: InputDecorator(
+        decoration: InputDecoration(
+          labelText: label,
+          suffixIcon: TextButton(
+            onPressed: onNow,
+            child: const Text('اکنون', style: TextStyle(fontSize: 11)),
+          ),
+        ),
+        child: Text(
+          minutes == null ? '‑' : formatClockMinutes(minutes),
+          style: const TextStyle(fontSize: 14),
+        ),
       ),
     );
   }

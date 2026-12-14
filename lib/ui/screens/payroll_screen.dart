@@ -70,6 +70,8 @@ class PayrollScreen extends ConsumerWidget {
             const SizedBox(height: 10),
             _hoursCard(palette, result),
             const SizedBox(height: 10),
+            _basisCard(palette, result),
+            const SizedBox(height: 10),
             _amountCard(
               palette: palette,
               title: 'حقوق و مزایا',
@@ -254,6 +256,56 @@ class PayrollScreen extends ConsumerWidget {
                 ),
               )
               .toList(growable: false),
+        ),
+      ),
+    );
+  }
+
+  /// Both overtime rules side by side; the payroll uses the selected one.
+  Widget _basisCard(AppPalette palette, PayrollResult result) {
+    final bool monthly = result.overtimeBasis == 'monthly';
+    Widget item(String label, int minutes, bool selected) => Expanded(
+          child: Column(
+            children: <Widget>[
+              Text(
+                formatMinutes(minutes),
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: selected ? palette.primary : palette.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                selected ? '$label (مبنای محاسبه)' : label,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+              ),
+            ],
+          ),
+        );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'اضافه‌کاری بر دو مبنا',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                item('مبنای روزانه', result.dailyBasisOvertimeMinutes,
+                    !monthly),
+                item('مبنای ماهانه', result.monthlyBasisOvertimeMinutes,
+                    monthly),
+              ],
+            ),
+          ],
         ),
       ),
     );

@@ -28,6 +28,8 @@ class WorkLogScreen extends ConsumerWidget {
       for (final WorkDay day in days) dateKey(day.date): day,
     };
     final AppPalette palette = context.palette;
+    final int fallbackBreak =
+        ref.watch(settingsProvider).defaultBreakMinutes;
 
     return PageBody(
       child: ListView(
@@ -68,7 +70,8 @@ class WorkLogScreen extends ConsumerWidget {
                         padding: EdgeInsets.all(24),
                         child: Center(child: CircularProgressIndicator()),
                       )
-                    : _calendar(month, byDate, missions, ref, context),
+                    : _calendar(
+                        month, byDate, missions, ref, context, fallbackBreak),
               ],
             ),
           ),
@@ -111,6 +114,7 @@ class WorkLogScreen extends ConsumerWidget {
     List<Mission> missions,
     WidgetRef ref,
     BuildContext context,
+    int fallbackBreak,
   ) {
     final int leading = persianWeekdayIndex(month.firstDay);
     final int total = leading + month.length;
@@ -139,6 +143,7 @@ class WorkLogScreen extends ConsumerWidget {
           entry: entry,
           friday: friday,
           mission: mission,
+          fallbackBreak: fallbackBreak,
           onTap: () => showDayEntrySheet(context, date),
         );
       },
@@ -256,6 +261,7 @@ class _DayCell extends StatelessWidget {
     required this.entry,
     required this.friday,
     required this.mission,
+    required this.fallbackBreak,
     required this.onTap,
   });
 
@@ -264,13 +270,14 @@ class _DayCell extends StatelessWidget {
   final WorkDay? entry;
   final bool friday;
   final Mission? mission;
+  final int fallbackBreak;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final AppPalette palette = context.palette;
-    final bool hasHours =
-        entry != null && (entry!.regularHours > 0 || entry!.overtimeMinutes > 0);
+    final bool hasHours = entry != null &&
+        entry!.displayWorkedMinutes(fallbackBreakMinutes: fallbackBreak) > 0;
     final bool holiday = entry?.isHoliday ?? false;
 
     Color background = palette.surface;
@@ -294,7 +301,9 @@ class _DayCell extends StatelessWidget {
 
     String? sub;
     if (hasHours) {
-      sub = formatHours(entry!.regularHours + entry!.overtimeHours);
+      sub = formatMinutesCompact(
+        entry!.displayWorkedMinutes(fallbackBreakMinutes: fallbackBreak),
+      );
     } else if (mission != null) {
       sub = 'ماموریت';
     } else if (entry?.leaveType != null) {

@@ -28,6 +28,7 @@ class DashboardScreen extends ConsumerWidget {
         ref.watch(workDaysProvider).asData?.value ?? <WorkDay>[];
     final PayrollResult? result = saved?.result ?? live;
     final AppPalette palette = context.palette;
+    final int fallbackBreak = ref.watch(settingsProvider).defaultBreakMinutes;
 
     return PageBody(
       child: ListView(
@@ -130,7 +131,7 @@ class DashboardScreen extends ConsumerWidget {
           else
             Card(
               child: Column(
-                children: _recentRows(context, days),
+                children: _recentRows(context, days, fallbackBreak),
               ),
             ),
         ],
@@ -208,7 +209,11 @@ class DashboardScreen extends ConsumerWidget {
     );
   }
 
-  List<Widget> _recentRows(BuildContext context, List<WorkDay> days) {
+  List<Widget> _recentRows(
+    BuildContext context,
+    List<WorkDay> days,
+    int fallbackBreak,
+  ) {
     final AppPalette palette = context.palette;
     final List<WorkDay> sorted = List<WorkDay>.from(days)
       ..sort((WorkDay a, WorkDay b) => b.date.compareTo(a.date));
@@ -223,11 +228,13 @@ class DashboardScreen extends ConsumerWidget {
             style: const TextStyle(fontSize: 12.5),
           ),
           subtitle: Text(
-            _daySubtitle(day),
+            _daySubtitle(day, fallbackBreak),
             style: TextStyle(fontSize: 10.5, color: palette.textMuted),
           ),
           trailing: Text(
-            '${formatHours(day.regularHours + day.overtimeHours)} ساعت',
+            formatMinutes(
+              day.displayWorkedMinutes(fallbackBreakMinutes: fallbackBreak),
+            ),
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,
@@ -241,8 +248,9 @@ class DashboardScreen extends ConsumerWidget {
     return rows;
   }
 
-  String _daySubtitle(WorkDay day) {
+  String _daySubtitle(WorkDay day, int fallbackBreak) {
     final List<String> parts = <String>[formatWeekday(day.date)];
+    if (day.isAttendance) parts.add('ورود و خروج');
     if (day.overtimeMinutes > 0) {
       parts.add('اضافه‌کاری ${formatMinutes(day.overtimeMinutes)}');
     }

@@ -34,6 +34,14 @@ class PayrollService {
     required List<Mission> missions,
     required String ruleVersionLabel,
     DateTime? computedAt,
+
+    /// Total overtime of the month in minutes. When null, the day rows decide
+    /// it. The caller uses this for the daily/monthly overtime basis; the
+    /// pricing formula stays the same either way.
+    int? overtimeMinutes,
+    int? dailyBasisOvertimeMinutes,
+    int? monthlyBasisOvertimeMinutes,
+    String overtimeBasis = 'daily',
   }) {
     final List<WorkDay> days = workDays
         .where((WorkDay d) => month.contains(d.date))
@@ -41,7 +49,7 @@ class PayrollService {
 
     // --- Hour totals -----------------------------------------------------
     double regularHours = 0;
-    int overtimeMinutes = 0;
+    int dayOvertimeMinutes = 0;
     double nightHours = 0;
     double holidayRegularHours = 0;
     int workedDays = 0;
@@ -50,7 +58,7 @@ class PayrollService {
 
     for (final WorkDay day in days) {
       regularHours += day.regularHours;
-      overtimeMinutes += day.overtimeMinutes;
+      dayOvertimeMinutes += day.overtimeMinutes;
       nightHours += day.nightHours;
       if (day.regularHours > 0 || day.overtimeMinutes > 0) workedDays += 1;
       if (day.isHoliday) holidayRegularHours += day.regularHours;
@@ -102,7 +110,8 @@ class PayrollService {
     final int seniorityPay =
         (baseSalary * parameters.seniorityAnnualRate * parameters.seniorityYears)
             .round();
-    final double overtimeHours = overtimeMinutes / 60;
+    final int effectiveOvertimeMinutes = overtimeMinutes ?? dayOvertimeMinutes;
+    final double overtimeHours = effectiveOvertimeMinutes / 60;
     final int overtimePay =
         (overtimeHours * hourlyRate * parameters.overtimeMultiplier).round();
     final int nightShiftPay =
@@ -156,7 +165,12 @@ class PayrollService {
       paidLeaveDays: paidLeaveDays,
       unpaidLeaveDays: unpaidLeaveDays,
       regularHours: _round2(regularHours),
-      overtimeMinutes: overtimeMinutes,
+      overtimeMinutes: effectiveOvertimeMinutes,
+      dailyBasisOvertimeMinutes:
+          dailyBasisOvertimeMinutes ?? effectiveOvertimeMinutes,
+      monthlyBasisOvertimeMinutes:
+          monthlyBasisOvertimeMinutes ?? effectiveOvertimeMinutes,
+      overtimeBasis: overtimeBasis,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),

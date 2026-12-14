@@ -229,6 +229,63 @@ void main() {
     expect(restored.result.ruleVersionLabel, 'نسخه ۱');
   });
 
+  test('overtime is priced from minutes with the same multiplier', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 140)],
+      missions: const <Mission>[],
+      computedAt: DateTime(2025, 1, 1),
+    );
+
+    expect(result.overtimeMinutes, 140);
+    // 140 minutes = 7/3 hours * 500,000 * 1.4.
+    expect(result.overtimePayRial, ((140 / 60) * 500000 * 1.4).round());
+  });
+
+  test('a snapshot saved before the minutes change still parses', () {
+    final Map<String, dynamic> oldJson = <String, dynamic>{
+      'monthKey': month.key,
+      'ruleVersionLabel': 'قدیمی',
+      'computedAt': '2025-01-01T00:00:00.000',
+      'workedDays': 1,
+      'missionDays': 0,
+      'paidLeaveDays': 0,
+      'unpaidLeaveDays': 0,
+      'regularHours': 8.0,
+      'overtimeHours': 2.5,
+      'nightHours': 0.0,
+      'holidayHours': 0.0,
+      'dailyRateRial': 0,
+      'hourlyRateRial': 0,
+      'baseSalaryRial': 0,
+      'seniorityPayRial': 0,
+      'housingAllowanceRial': 0,
+      'foodAllowanceRial': 0,
+      'overtimePayRial': 0,
+      'nightShiftPayRial': 0,
+      'holidayPayRial': 0,
+      'missionPayRial': 0,
+      'otherEarningsRial': 0,
+      'grossEarningsRial': 0,
+      'insuranceEmployeeRial': 0,
+      'insuranceEmployerRial': 0,
+      'insuranceBaseRial': 0,
+      'taxableIncomeRial': 0,
+      'taxRial': 0,
+      'unpaidLeaveDeductionRial': 0,
+      'otherDeductionsRial': 0,
+      'netPayRial': 0,
+    };
+
+    final PayrollResult parsed = PayrollResult.fromJson(oldJson);
+    expect(parsed.overtimeMinutes, 150);
+    expect(parsed.dailyBasisOvertimeMinutes, 150);
+    expect(parsed.monthlyBasisOvertimeMinutes, 150);
+    expect(parsed.overtimeBasis, 'daily');
+  });
+
   test('payroll result survives a JSON round trip', () {
     final PayrollResult result = service.calculate(
       month: month,

@@ -116,6 +116,19 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
         build: (pw.Context context) => <pw.Widget>[
           pw.SizedBox(height: 10),
           _summaryStrip(data, theme),
+          if (data.result.dailyBasisOvertimeMinutes !=
+              data.result.monthlyBasisOvertimeMinutes) ...<pw.Widget>[
+            pw.SizedBox(height: 4),
+            pw.Text(
+              'اضافه‌کاری بر مبنای روزانه: '
+              '${formatMinutes(data.result.dailyBasisOvertimeMinutes)} — '
+              'بر مبنای ماهانه: '
+              '${formatMinutes(data.result.monthlyBasisOvertimeMinutes)} — '
+              'مبنای محاسبه: '
+              '${data.result.overtimeBasis == 'monthly' ? 'ماهانه' : 'روزانه'}',
+              style: theme.smallStyle,
+            ),
+          ],
           pw.SizedBox(height: 14),
           pw.Text('کارکرد ماه', style: theme.sectionStyle),
           pw.SizedBox(height: 6),

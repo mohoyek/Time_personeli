@@ -96,6 +96,9 @@ class AppDatabase {
         leave_type TEXT,
         mission_id INTEGER REFERENCES missions(id) ON DELETE SET NULL,
         note TEXT NOT NULL DEFAULT '',
+        clock_in_minutes INTEGER,
+        clock_out_minutes INTEGER,
+        break_minutes INTEGER,
         updated_at TEXT NOT NULL
       )
     ''');
@@ -187,6 +190,37 @@ class AppDatabase {
         await db.execute('ALTER TABLE work_days_v4 RENAME TO work_days');
         await db.execute(
           'CREATE INDEX IF NOT EXISTS idx_work_days_date ON work_days(date)',
+        );
+      }
+    }
+
+    if (oldVersion < 5) {
+      // Schema 5 adds the attendance mode: clock-in / clock-out times and the
+      // per-day break. Null means "no clock times", so every existing manual
+      // row keeps working unchanged.
+      if (!await _columnExists(db, 'work_days', 'clock_in_minutes')) {
+        await db.execute('ALTER TABLE work_days ADD COLUMN clock_in_minutes INTEGER');
+      }
+      if (!await _columnExists(db, 'work_days', 'clock_out_minutes')) {
+        await db.execute(
+            'ALTER TABLE work_days ADD COLUMN clock_out_minutes INTEGER');
+      }
+      if (!await _columnExists(db, 'work_days', 'break_minutes')) {
+        await db.execute('ALTER TABLE work_days ADD COLUMN break_minutes INTEGER');
+      }
+
+      final Map<String, String> defaults = <String, String>{
+        'work_entry_mode': 'manual',
+        'daily_required_minutes': '480',
+        'monthly_required_minutes': '10560',
+        'default_break_minutes': '0',
+        'overtime_basis': 'daily',
+      };
+      for (final MapEntry<String, String> entry in defaults.entries) {
+        await db.insert(
+          'settings',
+          <String, Object?>{'key': entry.key, 'value': entry.value},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
     }

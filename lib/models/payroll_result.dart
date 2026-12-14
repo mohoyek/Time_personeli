@@ -43,6 +43,9 @@ class PayrollResult {
     required this.unpaidLeaveDays,
     required this.regularHours,
     required this.overtimeMinutes,
+    this.dailyBasisOvertimeMinutes = 0,
+    this.monthlyBasisOvertimeMinutes = 0,
+    this.overtimeBasis = 'daily',
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -82,6 +85,14 @@ class PayrollResult {
   /// Overtime in whole minutes. This is the stored unit; [overtimeHours] is
   /// only kept for hour totals and is derived from it.
   final int overtimeMinutes;
+
+  /// Overtime under the daily rule and under the monthly rule, so a summary
+  /// can show both. [overtimeMinutes] is the one the payroll used.
+  final int dailyBasisOvertimeMinutes;
+  final int monthlyBasisOvertimeMinutes;
+
+  /// 'daily' or 'monthly'.
+  final String overtimeBasis;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -191,6 +202,9 @@ class PayrollResult {
         'unpaidLeaveDays': unpaidLeaveDays,
         'regularHours': regularHours,
         'overtimeMinutes': overtimeMinutes,
+        'dailyBasisOvertimeMinutes': dailyBasisOvertimeMinutes,
+        'monthlyBasisOvertimeMinutes': monthlyBasisOvertimeMinutes,
+        'overtimeBasis': overtimeBasis,
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -235,6 +249,17 @@ class PayrollResult {
       overtimeMinutes: json['overtimeMinutes'] != null
           ? i('overtimeMinutes')
           : (d('overtimeHours') * 60).round(),
+      dailyBasisOvertimeMinutes: json['dailyBasisOvertimeMinutes'] != null
+          ? i('dailyBasisOvertimeMinutes')
+          : (json['overtimeMinutes'] != null
+              ? i('overtimeMinutes')
+              : (d('overtimeHours') * 60).round()),
+      monthlyBasisOvertimeMinutes: json['monthlyBasisOvertimeMinutes'] != null
+          ? i('monthlyBasisOvertimeMinutes')
+          : (json['overtimeMinutes'] != null
+              ? i('overtimeMinutes')
+              : (d('overtimeHours') * 60).round()),
+      overtimeBasis: (json['overtimeBasis'] as String?) ?? 'daily',
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

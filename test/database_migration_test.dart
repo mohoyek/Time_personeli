@@ -150,6 +150,9 @@ void main() {
     final List<String> workDayColumns = await columns(database, 'work_days');
     expect(workDayColumns, contains('overtime_minutes'));
     expect(workDayColumns, isNot(contains('overtime_hours')));
+    expect(workDayColumns, contains('clock_in_minutes'));
+    expect(workDayColumns, contains('clock_out_minutes'));
+    expect(workDayColumns, contains('break_minutes'));
 
     final List<String> lawColumns = await columns(database, 'law_versions');
     expect(lawColumns, contains('updated_at'));
@@ -161,6 +164,11 @@ void main() {
         row['key'] as String: row['value'] as String,
     };
     expect(settingsMap['theme_mode'], 'system');
+    expect(settingsMap['work_entry_mode'], 'manual');
+    expect(settingsMap['daily_required_minutes'], '480');
+    expect(settingsMap['monthly_required_minutes'], '10560');
+    expect(settingsMap['default_break_minutes'], '0');
+    expect(settingsMap['overtime_basis'], 'daily');
 
     // The new schema still accepts writes through the model.
     await repository.upsertWorkDay(
@@ -174,6 +182,21 @@ void main() {
     final WorkDay? written = await repository.workDayOn(DateTime(2025, 12, 4));
     expect(written!.overtimeMinutes, 45);
     expect(AppInfo.schemaVersion, greaterThanOrEqualTo(4));
+  });
+
+  test('reopening a migrated database runs no migration and keeps data',
+      () async {
+    final String path = p.join(tempDir.path, 'old.db');
+    await createVersion1(path);
+
+    final AppDatabase first = await AppDatabase.open(path: path);
+    await first.close();
+    final AppDatabase second = await AppDatabase.open(path: path);
+    addTearDown(second.close);
+
+    final Repository repository = Repository(second);
+    final WorkDay? day = await repository.workDayOn(DateTime(2025, 12, 2));
+    expect(day!.overtimeMinutes, 150);
   });
 
   test('a fresh database is created with the new schema', () async {

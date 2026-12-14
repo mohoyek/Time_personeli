@@ -9,6 +9,7 @@ import '../models/mission.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import '../core/labels.dart';
+import 'attendance_service.dart';
 
 /// Builds the monthly workbook.
 ///
@@ -36,6 +37,8 @@ class ExcelExportService {
     daily.appendRow(<CellValue>[
       TextCellValue('تاریخ'),
       TextCellValue('روز'),
+      TextCellValue('ورود'),
+      TextCellValue('خروج'),
       TextCellValue('ساعت عادی'),
       TextCellValue('اضافه‌کاری (دقیقه)'),
       TextCellValue('اضافه‌کاری (ساعت:دقیقه)'),
@@ -59,9 +62,18 @@ class ExcelExportService {
       regularTotal += day.regularHours;
       overtimeTotal += day.overtimeMinutes;
       nightTotal += day.nightHours;
+      final AttendanceDay? times = day.attendance(
+        fallbackBreakMinutes: settings.defaultBreakMinutes,
+      );
       daily.appendRow(<CellValue>[
         TextCellValue(formatDate(day.date)),
         TextCellValue(formatWeekday(day.date)),
+        TextCellValue(
+          times == null ? '' : formatClockMinutes(times.clockInMinutes),
+        ),
+        TextCellValue(
+          times == null ? '' : formatClockMinutes(times.clockOutMinutes),
+        ),
         DoubleCellValue(day.regularHours),
         IntCellValue(day.overtimeMinutes),
         TextCellValue(
@@ -80,6 +92,8 @@ class ExcelExportService {
     // Totals are real numbers too, so a user can extend the sheet safely.
     daily.appendRow(<CellValue>[
       TextCellValue('جمع'),
+      TextCellValue(''),
+      TextCellValue(''),
       TextCellValue(''),
       DoubleCellValue(regularTotal),
       IntCellValue(overtimeTotal),
@@ -132,6 +146,14 @@ class ExcelExportService {
     text(
       'اضافه‌کاری (ساعت و دقیقه)',
       formatMinutes(result?.overtimeMinutes ?? overtimeTotal),
+    );
+    number('دقیقه اضافه‌کاری مبنای روزانه',
+        (result?.dailyBasisOvertimeMinutes ?? overtimeTotal).toDouble());
+    number('دقیقه اضافه‌کاری مبنای ماهانه',
+        (result?.monthlyBasisOvertimeMinutes ?? overtimeTotal).toDouble());
+    text(
+      'مبنای اضافه‌کاری در این محاسبه',
+      result?.overtimeBasis == 'monthly' ? 'ماهانه' : 'روزانه',
     );
     number('ساعت شب‌کاری', result?.nightHours ?? nightTotal);
     number('روزهای ماموریت', (result?.missionDays ?? 0).toDouble());
