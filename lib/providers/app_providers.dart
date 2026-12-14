@@ -11,6 +11,7 @@ import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import '../services/backup_service.dart';
 import '../services/excel_export_service.dart';
+import '../services/law_version_service.dart';
 import '../services/month_payroll_service.dart';
 import '../services/pdf_report_service.dart';
 import '../services/printing_service.dart';
@@ -27,6 +28,11 @@ final Provider<Repository> repositoryProvider = Provider<Repository>(
 
 final Provider<BackupService> backupServiceProvider = Provider<BackupService>(
   (Ref ref) => BackupService(ref.watch(repositoryProvider)),
+);
+
+final Provider<LawVersionService> lawVersionServiceProvider =
+    Provider<LawVersionService>(
+  (Ref ref) => LawVersionService(ref.watch(repositoryProvider)),
 );
 
 final Provider<MonthPayrollService> monthPayrollServiceProvider =

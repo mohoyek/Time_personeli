@@ -68,7 +68,8 @@ class AppDatabase {
         effective_from TEXT NOT NULL,
         parameters TEXT NOT NULL,
         note TEXT NOT NULL DEFAULT '',
-        created_at TEXT NOT NULL
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL DEFAULT ''
       )
     ''');
     await db.execute('''
@@ -137,5 +138,30 @@ class AppDatabase {
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
     }
+
+    if (oldVersion < 3) {
+      // Schema 3 adds `law_versions.updated_at`, so an edit that only changes
+      // a rule can keep its id and still show when it was last changed.
+      if (!await _columnExists(db, 'law_versions', 'updated_at')) {
+        await db.execute(
+          "ALTER TABLE law_versions ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
+        );
+      }
+    }
+  }
+
+  /// True when [table] already has [column]. Used to keep a migration safe to
+  /// run twice.
+  static Future<bool> _columnExists(
+    Database db,
+    String table,
+    String column,
+  ) async {
+    final List<Map<String, Object?>> info =
+        await db.rawQuery('PRAGMA table_info($table)');
+    for (final Map<String, Object?> row in info) {
+      if (row['name'] == column) return true;
+    }
+    return false;
   }
 }

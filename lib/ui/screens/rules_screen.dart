@@ -7,6 +7,7 @@ import '../../models/jalali_month.dart';
 import '../../models/law_parameters.dart';
 import '../../models/law_version.dart';
 import '../../providers/app_providers.dart';
+import '../../services/law_version_service.dart';
 import '../theme.dart';
 import '../widgets/page_body.dart';
 
@@ -24,7 +25,8 @@ class RulesScreen extends ConsumerWidget {
     return Scaffold(
       appBar: AppBar(title: const Text('قوانین محاسبه')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => _openEditor(context, versions.isEmpty ? null : versions.first),
+        onPressed: () =>
+            _openEditor(context, base: versions.isEmpty ? null : versions.first),
         icon: const Icon(Icons.add),
         label: const Text('نسخه جدید'),
       ),
@@ -57,7 +59,8 @@ class RulesScreen extends ConsumerWidget {
                   child: _VersionCard(
                     version: version,
                     onTap: () => _showDetails(context, ref, version),
-                    onClone: () => _openEditor(context, version),
+                    onEdit: () => _openEditor(context, editing: version),
+                    onDelete: () => _delete(context, ref, version),
                   ),
                 ),
               ),
@@ -67,11 +70,78 @@ class RulesScreen extends ConsumerWidget {
     );
   }
 
-  void _openEditor(BuildContext context, LawVersion? base) {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (BuildContext context) => LawRulesEditorScreen(base: base),
+  Future<void> _openEditor(
+    BuildContext context, {
+    LawVersion? base,
+    LawVersion? editing,
+  }) async {
+    final LawVersion? seed = editing ?? base;
+    final String? message = await Navigator.of(context).push<String>(
+      MaterialPageRoute<String>(
+        builder: (BuildContext context) => LawRulesEditorScreen(
+          base: base,
+          editing: editing,
+          seed: seed,
+        ),
       ),
+    );
+    if (message == null || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  /// Deletes a version. A version that a saved month uses is locked.
+  Future<void> _delete(
+    BuildContext context,
+    WidgetRef ref,
+    LawVersion version,
+  ) async {
+    final int? id = version.id;
+    if (id == null) return;
+    final LawVersionService service = ref.read(lawVersionServiceProvider);
+
+    if (await service.isReferenced(id)) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text(LawVersionInUseException.message)),
+      );
+      return;
+    }
+    if (!context.mounted) return;
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext context) => AlertDialog(
+        title: const Text('حذف نسخه قوانین'),
+        content: Text(
+          'نسخه «${version.label}» حذف شود؟ این کار قابل بازگشت نیست.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(context).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+
+    try {
+      await service.delete(id);
+    } on LawVersionInUseException catch (error) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+      return;
+    }
+    ref.invalidate(lawVersionsProvider);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('نسخه قوانین حذف شد.')),
     );
   }
 
@@ -152,7 +222,7 @@ class RulesScreen extends ConsumerWidget {
                 FilledButton.icon(
                   onPressed: () {
                     Navigator.of(sheetContext).pop();
-                    _openEditor(context, version);
+                    _openEditor(context, base: version);
                   },
                   icon: const Icon(Icons.copy_all_outlined, size: 18),
                   label: const Text('ساخت نسخه جدید از این'),
@@ -185,12 +255,14 @@ class _VersionCard extends StatelessWidget {
   const _VersionCard({
     required this.version,
     required this.onTap,
-    required this.onClone,
+    required this.onEdit,
+    required this.onDelete,
   });
 
   final LawVersion version;
   final VoidCallback onTap;
-  final VoidCallback onClone;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
 
   @override
   Widget build(BuildContext context) {
@@ -215,10 +287,20 @@ class _VersionCard extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: 'نسخه جدید بر این پایه',
+                    tooltip: 'ویرایش',
                     visualDensity: VisualDensity.compact,
-                    onPressed: onClone,
-                    icon: const Icon(Icons.copy_all_outlined, size: 18),
+                    onPressed: onEdit,
+                    icon: const Icon(Icons.edit_outlined, size: 18),
+                  ),
+                  IconButton(
+                    tooltip: 'حذف',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onDelete,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 18,
+                      color: context.palette.danger,
+                    ),
                   ),
                 ],
               ),
@@ -265,11 +347,27 @@ class _VersionCard extends StatelessWidget {
   }
 }
 
-/// Full editor. Saving inserts a new [LawVersion].
+/// Full editor.
+///
+/// `editing == null` creates a new version. With `editing` set, the version is
+/// changed in place when no saved month uses it; otherwise a new row is added
+/// and the old row stays untouched.
 class LawRulesEditorScreen extends ConsumerStatefulWidget {
-  const LawRulesEditorScreen({super.key, this.base});
+  const LawRulesEditorScreen({
+    super.key,
+    this.base,
+    this.editing,
+    this.seed,
+  });
 
+  /// Values to copy from when creating a new version.
   final LawVersion? base;
+
+  /// The version being edited, or null for a new version.
+  final LawVersion? editing;
+
+  /// Prefill source; usually [editing], otherwise [base].
+  final LawVersion? seed;
 
   @override
   ConsumerState<LawRulesEditorScreen> createState() =>
@@ -290,13 +388,15 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
   @override
   void initState() {
     super.initState();
-    _parameters = widget.base?.parameters ?? LawParameters.initial();
+    final LawVersion? seed = widget.seed ?? widget.editing ?? widget.base;
+    _parameters = seed?.parameters ?? LawParameters.initial();
     _brackets = List<TaxBracket>.from(_parameters.taxBrackets);
-    _effectiveFrom = DateTime.now();
-    _label.text = widget.base == null
-        ? 'قوانین ${JalaliMonth.current().year}'
-        : '${widget.base!.label} (ویرایش)';
-    _note.text = '';
+    _effectiveFrom = widget.editing?.effectiveFrom ?? DateTime.now();
+    _label.text = widget.editing?.label ??
+        (seed == null
+            ? 'قوانین ${JalaliMonth.current().year}'
+            : '${seed.label} (ویرایش)');
+    _note.text = widget.editing?.note ?? '';
     for (final ParamField field in LawParameters.editableFields) {
       _controllers[field.key] = TextEditingController(
         text: _fieldText(field, _parameters.readScalar(field.key)),
@@ -361,24 +461,36 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     }
 
     setState(() => _saving = true);
-    await ref.read(repositoryProvider).insertLawVersion(
-          LawVersion(
-            label: _label.text.trim(),
-            effectiveFrom: _effectiveFrom,
-            parameters: params,
-            note: _note.text.trim(),
-            createdAt: DateTime.now(),
-          ),
-        );
+    final LawVersionEditResult result =
+        await ref.read(lawVersionServiceProvider).save(
+              LawVersion(
+                id: widget.editing?.id,
+                label: _label.text.trim(),
+                effectiveFrom: _effectiveFrom,
+                parameters: params,
+                note: _note.text.trim(),
+                createdAt: widget.editing?.createdAt ?? DateTime.now(),
+              ),
+            );
     if (!mounted) return;
     refreshAllData(ref);
-    Navigator.of(context).pop();
+    final bool copiedBecauseUsed =
+        widget.editing != null && result.createdNewVersion;
+    Navigator.of(context).pop(
+      copiedBecauseUsed
+          ? 'این نسخه در محاسبات قبلی استفاده شده؛ تغییرات به‌صورت نسخه جدید ذخیره می‌شود.'
+          : null,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('نسخه جدید قوانین')),
+      appBar: AppBar(
+        title: Text(
+          widget.editing == null ? 'نسخه جدید قوانین' : 'ویرایش نسخه قوانین',
+        ),
+      ),
       body: PageBody(
         maxWidth: 760,
         child: ListView(
@@ -390,8 +502,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
                 borderRadius: BorderRadius.circular(12),
               ),
               child: const Text(
-                'این ویرایش به‌عنوان یک نسخه جدید ذخیره می‌شود و از تاریخ اعمال '
-                'انتخاب‌شده برای محاسبه ماه استفاده می‌شود.',
+                'شماره‌های ذخیره‌شده ماه‌های قبل تغییر نمی‌کنند. اگر این نسخه '
+                'در یک محاسبه ذخیره‌شده استفاده شده باشد، تغییرات به‌صورت یک '
+                'نسخه جدید ذخیره می‌شود.',
                 style: TextStyle(fontSize: 11.5, height: 1.7),
               ),
             ),

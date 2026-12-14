@@ -12,7 +12,8 @@ class AppInfo {
   static const int buildNumber = 1;
 
   /// 2 = adds the appearance (theme mode) setting. See `AppDatabase._migrate`.
-  static const int schemaVersion = 2;
+  /// 3 = adds `law_versions.updated_at` for in-place rule edits.
+  static const int schemaVersion = 3;
 
   /// Backup file naming prefix. Files sort lexicographically by time.
   static const String backupPrefix = 'time_personeli_backup_';

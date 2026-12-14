@@ -94,6 +94,38 @@ class Repository {
     return db.insert('law_versions', version.copyWith(id: null).toDbMap());
   }
 
+  /// True when at least one saved month uses this rule version. Such a
+  /// version must never be edited in place or deleted.
+  Future<bool> isLawVersionReferenced(int id) async {
+    final int count = Sqflite.firstIntValue(
+          await db.rawQuery(
+            'SELECT COUNT(*) FROM monthly_calcs WHERE law_version_id = ?',
+            <Object?>[id],
+          ),
+        ) ??
+        0;
+    return count > 0;
+  }
+
+  /// Changes an existing row in place. Only used when the version is not part
+  /// of any saved month.
+  Future<void> updateLawVersion(LawVersion version) async {
+    final int? id = version.id;
+    if (id == null) {
+      throw ArgumentError('updateLawVersion needs an id');
+    }
+    await db.update(
+      'law_versions',
+      version.copyWith(id: null).toDbMap()..remove('id'),
+      where: 'id = ?',
+      whereArgs: <Object?>[id],
+    );
+  }
+
+  Future<void> deleteLawVersion(int id) async {
+    await db.delete('law_versions', where: 'id = ?', whereArgs: <Object?>[id]);
+  }
+
   /// Creates the first rule set on a fresh install.
   Future<void> ensureSeedData() async {
     final int count = Sqflite.firstIntValue(
