@@ -280,6 +280,11 @@ class BackupService {
     final Directory parent = target.parent;
     if (!parent.existsSync()) parent.createSync(recursive: true);
     await target.writeAsBytes(incoming, flush: true);
+    // 3) An older backup carries an older schema version. Reopening the file
+    // runs the same `onUpgrade` migrations as a normal app start, so a backup
+    // from a previous app version is migrated in place instead of being
+    // rejected. A newer backup only reaches this point after the user
+    // confirmed the warning, and its extra tables stay untouched.
     for (final String suffix in <String>['-journal', '-wal', '-shm']) {
       final File side = File('${target.path}$suffix');
       if (side.existsSync()) {
@@ -292,7 +297,7 @@ class BackupService {
     }
     await repository.appDatabase.reopen();
 
-    // 3) Remember the safety backup for "undo last restore".
+    // 4) Remember the safety backup for "undo last restore".
     final AppSettings settings = await repository.loadSettings();
     await repository.saveSettings(
       settings.copyWith(

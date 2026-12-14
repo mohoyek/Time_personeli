@@ -42,6 +42,11 @@ class AppDatabase {
         // Migrations are additive. Schema version 1 is the MVP baseline.
         await _migrate(db, oldVersion, newVersion);
       },
+      onDowngrade: (Database db, int oldVersion, int newVersion) async {
+        // Only reached when the user restores a backup from a newer app
+        // version and confirms the warning. Nothing is dropped: the extra
+        // tables and columns simply stay unread by this app version.
+      },
     );
   }
 

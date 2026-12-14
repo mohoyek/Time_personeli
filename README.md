@@ -237,10 +237,13 @@ Only **Vazirmatn Regular and Bold** are embedded; no other weight is listed in
 | Table | Purpose |
 | --- | --- |
 | `law_versions` | one row per rule version: `label`, `effective_from`, full `parameters` JSON, `note`, `created_at` |
-| `work_days` | one row per day: `regular_hours`, `overtime_hours`, `night_hours`, `is_holiday`, `leave_type`, `mission_id`, `note` |
+| `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `is_holiday`, `leave_type`, `mission_id`, `note` |
 | `missions` | `start_date`, `end_date`, `days`, `destination`, `allowance_per_day_rial`, `note` |
 | `monthly_calcs` | one row per Jalali month: rule version id + label, **full parameter snapshot**, computed result JSON, `computed_at` |
-| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode** |
+| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode**, **work entry mode, daily/monthly required minutes, default break, overtime basis** |
+
+See sections 16–20 for work entry modes, units, the overtime basis, rule versions and
+migration notes.
 
 ### Schema migrations
 
@@ -404,6 +407,14 @@ start, not database work. Section 14 says what could not be measured.
 | Excel sums | Open the `.xlsx`, select the hours columns, check the status-bar sum |
 | PDF font and print | Print on Windows and on a phone; Persian glyphs must be joined correctly |
 | Kill app mid-entry | Save a day, force-close the app, reopen: the day must still be there |
+| Thousands separators | Type 1200000 in a rule or allowance field: it must show ۱٬۲۰۰٬۰۰۰ and save the same number |
+| Rule edit in place | Edit a rule version that no saved month uses: the table must keep one row with a new `updated_at` |
+| Rule edit of a used version | Edit a version that a saved month uses: a new row must appear and the saved month's payroll must not change |
+| Rule delete | Delete an unused version (works) and a used version (blocked with the Persian message) |
+| Attendance day | Switch to «ورود و خروج», enter 08:00–17:00 with a 60 minute break: worked time must show ۸ ساعت |
+| Overnight shift | Enter 22:00–06:00: it must count 8 hours and show «شیفت شب» |
+| Overtime basis | Set the basis to ماهانه and check that the monthly summary and payroll use the monthly minutes |
+| Old backup | Restore a backup made before this version: the data must open and overtime must show in minutes |
 
 ---
 
@@ -416,7 +427,8 @@ What was checked and what was not:
 
 * `flutter pub get` succeeds with the new dev dependencies.
 * `flutter analyze` reports no errors and no warnings.
-* `flutter test` passes all payroll, Jalali-month, tax and snapshot tests.
+* `flutter test` passes the payroll, Jalali-month, tax, snapshot, rules edit/delete,
+  number formatter/parser, attendance and database migration tests.
 * The icon and splash generators run and their files exist before the build.
 * `flutter build windows --release` produces `windows-release`.
 * `flutter build apk --debug` produces `android-apk-debug`.
@@ -432,13 +444,110 @@ What was checked and what was not:
 * Backup, restore and undo on real folders.
 * The iOS build.
 * A store-signed Android release (CI is debug-signed).
+* The attendance UI on a real screen (time pickers, warnings, overnight indicator).
+* Overnight shifts and hybrid months with real data.
+* The PDF layout with the extra overtime-basis line.
+* Excel columns summing in Microsoft Excel.
+* Restoring a backup made before this version.
+* Dark mode with the new attendance fields.
 
 Please run `flutter pub get`, `flutter analyze` and `flutter test` locally, then the app,
 and go through the acceptance checklist in section 13.
 
 ---
 
-## 15. Phase 2 (payslip) — already prepared
+## 16. Work entry modes
+
+The app has two ways to fill a day; the mode is a setting, the stored rows are not
+converted by it.
+
+* **دستی (manual)** — the default. You type regular hours, overtime minutes and night
+  hours. Nothing else changes.
+* **ورود و خروج (attendance)** — you pick clock-in and clock-out with a 24-hour time
+  picker (or press «اکنون» for the current time) and enter the day's break in minutes.
+  The break field starts from the default break setting. The sheet shows the worked time
+  live («۲ ساعت و ۲۰ دقیقه») and warns when both times are equal or when the day is over
+  16 hours; it still lets you save.
+
+Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری». Switching modes never rewrites a row:
+
+* A row **with** clock-in and clock-out is an attendance row, even if the app is now in
+  manual mode.
+* A row **without** clock times is a manual row, even if the app is now in attendance
+  mode. In attendance mode such a row still shows its hour fields, so its data stays
+  editable.
+* A month can therefore mix both kinds of rows. Payroll handles each row by its own type.
+
+## 17. Units
+
+* Overtime is stored as **integer minutes** (`work_days.overtime_minutes`). Old data was
+  converted once: `round(hours × 60)`.
+* Full text: «۲ ساعت و ۲۰ دقیقه» — dashboard, monthly summary, PDF summary, day sheet.
+* Compact text: «۲:۲۰» — calendar cells and dense tables.
+* Excel has a numeric minutes column (integer, so `SUM` works) **and** a `H:MM` text
+  column next to it.
+* Hours fields (regular and night hours) keep decimals, displayed with the Persian decimal
+  separator.
+* Every numeric input shows thousand separators while you type and is read back with
+  `parseNumber`, which accepts Persian and Arabic digits. No separator reaches the
+  database.
+* Dates, times, IDs and phone-like numbers are never formatted with thousand separators.
+
+## 18. Overtime basis
+
+Set in «تنظیمات ← مبنای اضافه‌کاری»:
+
+* **روزانه (daily)**: each day, `max(0, worked − daily required minutes)`.
+* **ماهانه (monthly)**: `max(0, sum of worked minutes − monthly required minutes)`.
+
+Both values are computed and shown in the monthly summary and the PDF; payroll uses the
+selected one. Payroll pricing itself is unchanged: the chosen minutes are converted to
+hours and multiplied by the hourly rate and the rule multiplier.
+
+Hybrid months: manual rows bring their own overtime, and monthly-basis overtime is
+computed from the attendance days against the monthly requirement. A manual day counts
+as `regular hours × 60 + overtime minutes` when the worked total is summed. This follows
+the literal definition above; it is not a labour-law ruling.
+
+Changing the settings never changes a saved month. Recalculate and save to write a new
+snapshot.
+
+## 19. Rule versions
+
+* Each row in «قوانین» has **ویرایش** and **حذف**.
+* Delete: a version used by any saved month is blocked with «این نسخه در محاسبات
+  ذخیره‌شده استفاده شده و قابل حذف نیست.» Otherwise you confirm and the row is removed.
+* Edit: a version that no saved month uses is updated in place (same id, fresh
+  `updated_at`). A version that a saved month uses is **copied into a new row** with the
+  edited values and the same `effective_from` by default (you can pick another date). The
+  old row is never touched, and the app says so: «این نسخه در محاسبات قبلی استفاده شده؛
+  تغییرات به‌صورت نسخه جدید ذخیره می‌شود.»
+
+## 20. Migration notes
+
+Schema history (`AppInfo.schemaVersion` = **5**):
+
+| Version | Change |
+| --- | --- |
+| 1 | MVP baseline |
+| 2 | `theme_mode` setting (default `system`) |
+| 3 | `law_versions.updated_at` for in-place edits |
+| 4 | `work_days.overtime_hours` → `overtime_minutes` (integer minutes) |
+| 5 | `work_days.clock_in_minutes`, `clock_out_minutes`, `break_minutes` and the attendance settings |
+
+The hours column is **dropped**: the table is rebuilt (rows copied with
+`round(hours × 60)`), because older Android SQLite builds do not support
+`ALTER TABLE ... DROP COLUMN`. Every migration checks first, so it is safe to run twice.
+
+**Restore of an old backup**: restore is allowed. The zip's `database.db` is written over
+the current file and reopened, which runs the same migrations as a normal app start. A
+backup from a newer app version is refused unless you confirm the warning; if you do, the
+newer file is opened and its extra tables stay untouched. Safety backup, undo and the
+manifest version check are unchanged.
+
+---
+
+## 21. Phase 2 (payslip) — already prepared
 
 * `PayrollService` is pure and takes a `LawParameters` snapshot.
 * `PayrollResult` already has base salary, allowances, overtime, night, holiday, mission,
