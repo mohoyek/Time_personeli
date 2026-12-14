@@ -137,7 +137,7 @@ class RulesScreen extends ConsumerWidget {
     } on LawVersionInUseException catch (error) {
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error.message)));
+          .showSnackBar(SnackBar(content: Text(LawVersionInUseException.message)));
       return;
     }
     ref.invalidate(lawVersionsProvider);
