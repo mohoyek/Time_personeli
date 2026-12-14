@@ -6,6 +6,7 @@ import '../../core/format.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
 /// Personal details used in the PDF header and (phase 2) the payslip.
@@ -190,7 +191,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   _field(_printNote, 'یادداشت پایین برگه چاپ'),
                   const SizedBox(height: 10),
                   _field(_copies, 'تعداد نسخه چاپ',
-                      keyboardType: TextInputType.number),
+                      keyboardType: TextInputType.number, grouped: true),
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: _saving ? null : _save,
@@ -235,10 +236,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     TextEditingController controller,
     String label, {
     TextInputType? keyboardType,
+    bool grouped = false,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
+      inputFormatters: grouped
+          ? const <TextInputFormatter>[ThousandsInputFormatter()]
+          : null,
       decoration: InputDecoration(labelText: label),
     );
   }

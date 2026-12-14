@@ -83,6 +83,37 @@ String formatToman(num value) => '${formatNumber(value / 10)} تومان';
 /// Formats hours like 8 or 8.5.
 String formatHours(num hours) => formatNumber(hours, decimals: 2);
 
+/// Full Persian text for a duration in minutes.
+///
+/// 140 -> «۲ ساعت و ۲۰ دقیقه», 60 -> «۱ ساعت», 45 -> «۴۵ دقیقه»,
+/// 0 -> «۰ دقیقه».
+String formatMinutes(int minutes) {
+  final int total = minutes.abs();
+  final int hours = total ~/ 60;
+  final int rest = total % 60;
+  final String sign = minutes < 0 ? '-' : '';
+  if (hours == 0) return '$sign${toPersianDigits(rest)} دقیقه';
+  if (rest == 0) return '$sign${toPersianDigits(hours)} ساعت';
+  return '$sign${toPersianDigits(hours)} ساعت و ${toPersianDigits(rest)} دقیقه';
+}
+
+/// Dense `H:MM` text for tables, for example «۲:۲۰».
+String formatMinutesCompact(int minutes) {
+  final int total = minutes.abs();
+  final int hours = total ~/ 60;
+  final int rest = total % 60;
+  final String sign = minutes < 0 ? '-' : '';
+  return toPersianDigits('$sign$hours:${rest.toString().padLeft(2, '0')}');
+}
+
+/// Clock text for a minute-of-day value, for example 555 -> «۰۹:۱۵».
+String formatClockMinutes(int minutesOfDay) {
+  final int total = minutesOfDay % 1440;
+  final String hh = (total ~/ 60).toString().padLeft(2, '0');
+  final String mm = (total % 60).toString().padLeft(2, '0');
+  return toPersianDigits('$hh:$mm');
+}
+
 String formatPercent(double rate) => '${formatNumber(rate * 100, decimals: 2)}٪';
 
 /// ISO date key used inside the database: yyyy-MM-dd (Gregorian).
@@ -136,14 +167,39 @@ String formatDateTime(DateTime date) {
   return '${formatDate(date)} - ${toPersianDigits('$hh:$mm')}';
 }
 
-/// Parses a number typed by the user (Persian or latin digits).
-double parseDecimal(String input) {
-  final String cleaned = toLatinDigits(input)
-      .replaceAll('٬', '')
-      .replaceAll(',', '')
-      .replaceAll('٫', '.')
-      .trim();
-  return double.tryParse(cleaned) ?? 0;
+/// Removes the thousand separators and converts Persian/Arabic digits and the
+/// Persian decimal separator to the forms Dart can parse.
+String normaliseNumberText(String input) => toLatinDigits(input)
+    .replaceAll('٬', '')
+    .replaceAll(",", '')
+    .replaceAll('\u066C', '')
+    .replaceAll('\u200F', '')
+    .replaceAll('\u200E', '')
+    .replaceAll('\u061C', '')
+    .replaceAll('٫', '.')
+    .replaceAll('\u060C', '')
+    .replaceAll(' ', '')
+    .replaceAll('−', '-')
+    .trim();
+
+/// Parses a typed number. Returns null when the text is not a plain number.
+///
+/// This is the single parse helper of the app: thousand separators, Persian
+/// and Arabic digits and the Persian decimal separator are accepted.
+num? parseNumber(String input) {
+  final String cleaned = normaliseNumberText(input);
+  if (cleaned.isEmpty) return null;
+  if (!RegExp(r'^-?\d+(\.\d*)?$').hasMatch(cleaned)) return null;
+  return num.tryParse(cleaned);
 }
 
-int parseInteger(String input) => parseDecimal(input).round();
+/// Parses a number typed by the user (Persian or latin digits).
+double parseDecimal(String input) => parseNumber(input)?.toDouble() ?? 0;
+
+int parseInteger(String input) => parseNumber(input)?.round() ?? 0;
+
+/// Parses an integer amount, keeping the sign. Null when empty or invalid.
+int? parseIntegerOrNull(String input) {
+  final num? value = parseNumber(input);
+  return value?.round();
+}

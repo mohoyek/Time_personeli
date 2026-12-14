@@ -7,6 +7,7 @@ import '../../models/jalali_month.dart';
 import '../../models/mission.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
 /// Mission list and editor.
@@ -202,7 +203,7 @@ class _MissionEditorSheetState extends ConsumerState<MissionEditorSheet> {
     _destination.text = mission?.destination ?? '';
     _allowance.text = mission?.allowancePerDayRial == null
         ? ''
-        : formatNumber(mission!.allowancePerDayRial!).replaceAll('٬', '');
+        : formatNumber(mission!.allowancePerDayRial!);
     _note.text = mission?.note ?? '';
   }
 
@@ -371,6 +372,9 @@ class _MissionEditorSheetState extends ConsumerState<MissionEditorSheet> {
               controller: _allowance,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: false),
+              inputFormatters: const <TextInputFormatter>[
+                ThousandsInputFormatter(),
+              ],
               decoration: const InputDecoration(
                 labelText: 'کمک‌هزینه روزانه (ریال)',
                 hintText: 'خالی = مقدار قوانین جاری',

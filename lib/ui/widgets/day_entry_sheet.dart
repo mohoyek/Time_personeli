@@ -9,6 +9,7 @@ import '../../models/mission.dart';
 import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import 'number_input_formatter.dart';
 
 /// Opens the fast daily entry sheet.
 ///
@@ -363,8 +364,8 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textAlign: TextAlign.center,
-      inputFormatters: <TextInputFormatter>[
-        FilteringTextInputFormatter.allow(RegExp(r'[0-9۰-۹\.٫]')),
+      inputFormatters: const <TextInputFormatter>[
+        ThousandsInputFormatter(decimals: 2),
       ],
       decoration: InputDecoration(labelText: label, hintText: '۰'),
     );

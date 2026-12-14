@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:persian_datetime_picker/persian_datetime_picker.dart';
 
@@ -9,6 +10,7 @@ import '../../models/law_version.dart';
 import '../../providers/app_providers.dart';
 import '../../services/law_version_service.dart';
 import '../theme.dart';
+import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
 /// Rule versions with effective dates and full change history.
@@ -418,14 +420,12 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     switch (field.kind) {
       case ParamKind.money:
       case ParamKind.integer:
-        return value.round().toString();
+        return formatNumber(value.round());
       case ParamKind.percent:
-        return formatNumber(value.toDouble() * 100, decimals: 2)
-            .replaceAll('٬', '');
+        return formatNumber(value.toDouble() * 100, decimals: 2);
       case ParamKind.factor:
       case ParamKind.hours:
-        return formatNumber(value.toDouble(), decimals: 2)
-            .replaceAll('٬', '');
+        return formatNumber(value.toDouble(), decimals: 2);
     }
   }
 
@@ -615,11 +615,17 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
 
   Widget _fieldWidget(ParamField field) {
     final bool percent = field.kind == ParamKind.percent;
+    final bool fractional = percent ||
+        field.kind == ParamKind.factor ||
+        field.kind == ParamKind.hours;
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextField(
         controller: _controllers[field.key],
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: <TextInputFormatter>[
+          ThousandsInputFormatter(decimals: fractional ? 2 : 0),
+        ],
         decoration: InputDecoration(
           labelText: field.label,
           hintText: field.hint,
@@ -648,12 +654,14 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
   Future<TaxBracket?> _bracketDialog(TaxBracket? current) async {
     final bool isLast = current?.upToRial == null;
     final TextEditingController upTo = TextEditingController(
-      text: current?.upToRial?.toString() ?? '',
+      text: current?.upToRial == null
+          ? ''
+          : formatNumber(current!.upToRial!),
     );
     final TextEditingController rate = TextEditingController(
       text: current == null
           ? ''
-          : formatNumber(current.rate * 100, decimals: 2).replaceAll('٬', ''),
+          : formatNumber(current.rate * 100, decimals: 2),
     );
     final TaxBracket? result = await showDialog<TaxBracket>(
       context: context,
@@ -666,6 +674,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
               TextField(
                 controller: upTo,
                 keyboardType: TextInputType.number,
+                inputFormatters: const <TextInputFormatter>[
+                  ThousandsInputFormatter(),
+                ],
                 decoration: const InputDecoration(
                   labelText: 'سقف این پله (ریال)',
                   hintText: 'مثلاً 400000000',
@@ -676,6 +687,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
               controller: rate,
               keyboardType:
                   const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: const <TextInputFormatter>[
+                ThousandsInputFormatter(decimals: 2),
+              ],
               decoration: const InputDecoration(labelText: 'نرخ (درصد)'),
             ),
           ],
