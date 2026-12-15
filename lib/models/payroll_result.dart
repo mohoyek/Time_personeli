@@ -52,6 +52,7 @@ class PayrollResult {
     this.marriageAllowanceRial = 0,
     this.marriageAllowanceInsurable = false,
     this.marriageAllowanceTaxable = false,
+    this.fixedBenefits = const <PayrollLine>[],
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -114,6 +115,9 @@ class PayrollResult {
   final int marriageAllowanceRial;
   final bool marriageAllowanceInsurable;
   final bool marriageAllowanceTaxable;
+
+  /// Applied fixed benefits of the rule snapshot (amount > 0, name non-empty).
+  final List<PayrollLine> fixedBenefits;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -173,6 +177,7 @@ class PayrollResult {
               key: 'marriage',
               label: 'حق تاهل',
               amountRial: marriageAllowanceRial),
+        ...fixedBenefits,
         if (overtimePayRial > 0)
           PayrollLine(
               key: 'overtime',
@@ -237,6 +242,8 @@ class PayrollResult {
         'marriage_allowance': marriageAllowanceRial,
         'marriage_allowance_insurable': marriageAllowanceInsurable,
         'marriage_allowance_taxable': marriageAllowanceTaxable,
+        'fixed_benefits':
+            fixedBenefits.map((PayrollLine line) => line.toJson()).toList(),
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -300,6 +307,12 @@ class PayrollResult {
           (json['marriage_allowance_insurable'] as bool?) ?? false,
       marriageAllowanceTaxable:
           (json['marriage_allowance_taxable'] as bool?) ?? false,
+      fixedBenefits:
+          ((json['fixed_benefits'] as List<dynamic>?) ?? const <dynamic>[])
+              .whereType<Map<dynamic, dynamic>>()
+              .map((Map<dynamic, dynamic> entry) => PayrollLine.fromJson(
+                  Map<String, dynamic>.from(entry)))
+              .toList(growable: false),
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

@@ -173,6 +173,10 @@ class ExcelExportService {
     if ((result?.marriageAllowanceRial ?? 0) > 0) {
       money('حق تاهل', result?.marriageAllowanceRial);
     }
+    for (final PayrollLine benefit
+        in result?.fixedBenefits ?? const <PayrollLine>[]) {
+      money(benefit.label, benefit.amountRial);
+    }
     money('اضافه‌کاری', result?.overtimePayRial);
     money('شب‌کاری', result?.nightShiftPayRial);
     money('فوق‌العاده تعطیل', result?.holidayPayRial);

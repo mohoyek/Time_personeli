@@ -195,6 +195,14 @@ class RulesScreen extends ConsumerWidget {
                     formatRial(p.missionAllowancePerDayRial)),
                 if (p.marriageAllowanceRial > 0)
                   _row('حق تاهل', formatRial(p.marriageAllowanceRial)),
+                if (p.fixedBenefit1AmountRial > 0 &&
+                    p.fixedBenefit1Name.trim().isNotEmpty)
+                  _row(p.fixedBenefit1Name,
+                      formatRial(p.fixedBenefit1AmountRial)),
+                if (p.fixedBenefit2AmountRial > 0 &&
+                    p.fixedBenefit2Name.trim().isNotEmpty)
+                  _row(p.fixedBenefit2Name,
+                      formatRial(p.fixedBenefit2AmountRial)),
                 _row('مرخصی سالانه',
                     '${toPersianDigits(p.paidLeaveDaysPerYear)} روز'),
                 _row('سابقه', '${toPersianDigits(p.seniorityYears)} سال'),
@@ -384,12 +392,20 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
   final TextEditingController _label = TextEditingController();
   final TextEditingController _note = TextEditingController();
   final TextEditingController _marriageAmount = TextEditingController();
+  final TextEditingController _fixedBenefit1Name = TextEditingController();
+  final TextEditingController _fixedBenefit1Amount = TextEditingController();
+  final TextEditingController _fixedBenefit2Name = TextEditingController();
+  final TextEditingController _fixedBenefit2Amount = TextEditingController();
 
   late LawParameters _parameters;
   late List<TaxBracket> _brackets;
   late DateTime _effectiveFrom;
   bool _marriageInsurable = true;
   bool _marriageTaxable = true;
+  bool _fixedBenefit1Insurable = true;
+  bool _fixedBenefit1Taxable = true;
+  bool _fixedBenefit2Insurable = false;
+  bool _fixedBenefit2Taxable = true;
   bool _saving = false;
 
   @override
@@ -407,6 +423,16 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     _marriageAmount.text = formatNumber(_parameters.marriageAllowanceRial);
     _marriageInsurable = _parameters.marriageAllowanceInsurable;
     _marriageTaxable = _parameters.marriageAllowanceTaxable;
+    _fixedBenefit1Name.text = _parameters.fixedBenefit1Name;
+    _fixedBenefit1Amount.text =
+        formatNumber(_parameters.fixedBenefit1AmountRial);
+    _fixedBenefit1Insurable = _parameters.fixedBenefit1Insurable;
+    _fixedBenefit1Taxable = _parameters.fixedBenefit1Taxable;
+    _fixedBenefit2Name.text = _parameters.fixedBenefit2Name;
+    _fixedBenefit2Amount.text =
+        formatNumber(_parameters.fixedBenefit2AmountRial);
+    _fixedBenefit2Insurable = _parameters.fixedBenefit2Insurable;
+    _fixedBenefit2Taxable = _parameters.fixedBenefit2Taxable;
     for (final ParamField field in LawParameters.editableFields) {
       _controllers[field.key] = TextEditingController(
         text: _fieldText(field, _parameters.readScalar(field.key)),
@@ -422,6 +448,10 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     _label.dispose();
     _note.dispose();
     _marriageAmount.dispose();
+    _fixedBenefit1Name.dispose();
+    _fixedBenefit1Amount.dispose();
+    _fixedBenefit2Name.dispose();
+    _fixedBenefit2Amount.dispose();
     super.dispose();
   }
 
@@ -463,6 +493,16 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
           parseInteger(_marriageAmount.text).clamp(0, 1000000000000),
       marriageAllowanceInsurable: _marriageInsurable,
       marriageAllowanceTaxable: _marriageTaxable,
+      fixedBenefit1Name: _fixedBenefit1Name.text.trim(),
+      fixedBenefit1AmountRial:
+          parseInteger(_fixedBenefit1Amount.text).clamp(0, 1000000000000),
+      fixedBenefit1Insurable: _fixedBenefit1Insurable,
+      fixedBenefit1Taxable: _fixedBenefit1Taxable,
+      fixedBenefit2Name: _fixedBenefit2Name.text.trim(),
+      fixedBenefit2AmountRial:
+          parseInteger(_fixedBenefit2Amount.text).clamp(0, 1000000000000),
+      fixedBenefit2Insurable: _fixedBenefit2Insurable,
+      fixedBenefit2Taxable: _fixedBenefit2Taxable,
     );
 
     final List<String> errors = params.validate();
@@ -587,6 +627,39 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
               contentPadding: EdgeInsets.zero,
               controlAffinity: ListTileControlAffinity.leading,
             ),
+            const SizedBox(height: 14),
+            const Text(
+              'مزایای ثابت',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'اگر نام خالی یا مبلغ صفر باشد، این مزایا پرداخت و در گزارش‌ها نمایش داده نمی‌شود.',
+              style: TextStyle(fontSize: 10.5),
+            ),
+            const SizedBox(height: 8),
+            _fixedBenefitCard(
+              title: 'مزایای ثابت ۱',
+              nameController: _fixedBenefit1Name,
+              amountController: _fixedBenefit1Amount,
+              insurable: _fixedBenefit1Insurable,
+              taxable: _fixedBenefit1Taxable,
+              onInsurable: (bool value) =>
+                  setState(() => _fixedBenefit1Insurable = value),
+              onTaxable: (bool value) =>
+                  setState(() => _fixedBenefit1Taxable = value),
+            ),
+            _fixedBenefitCard(
+              title: 'مزایای ثابت ۲',
+              nameController: _fixedBenefit2Name,
+              amountController: _fixedBenefit2Amount,
+              insurable: _fixedBenefit2Insurable,
+              taxable: _fixedBenefit2Taxable,
+              onInsurable: (bool value) =>
+                  setState(() => _fixedBenefit2Insurable = value),
+              onTaxable: (bool value) =>
+                  setState(() => _fixedBenefit2Taxable = value),
+            ),
             const SizedBox(height: 10),
             Card(
               child: Column(
@@ -658,6 +731,65 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
               label: Text(_saving ? 'در حال ذخیره...' : 'ذخیره نسخه جدید'),
             ),
             const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _fixedBenefitCard({
+    required String title,
+    required TextEditingController nameController,
+    required TextEditingController amountController,
+    required bool insurable,
+    required bool taxable,
+    required void Function(bool) onInsurable,
+    required void Function(bool) onTaxable,
+  }) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(
+              title,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: nameController,
+              decoration: const InputDecoration(labelText: 'نام مزایا'),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: amountController,
+              keyboardType: TextInputType.number,
+              inputFormatters: const <TextInputFormatter>[
+                ThousandsInputFormatter(),
+              ],
+              decoration: const InputDecoration(
+                labelText: 'مبلغ',
+                suffixText: 'ریال',
+              ),
+            ),
+            CheckboxListTile(
+              value: insurable,
+              onChanged: (bool? value) => onInsurable(value ?? false),
+              title: const Text('مشمول بیمه', style: TextStyle(fontSize: 12)),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+            CheckboxListTile(
+              value: taxable,
+              onChanged: (bool? value) => onTaxable(value ?? false),
+              title: const Text('مشمول مالیات', style: TextStyle(fontSize: 12)),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
           ],
         ),
       ),

@@ -138,11 +138,50 @@ class PayrollService {
         ? parameters.marriageAllowanceRial
         : 0;
 
+    // Fixed benefits: applied only when the name is non-empty and the amount
+    // is above 0. Insurance and tax follow each benefit's own flags.
+    final List<PayrollLine> fixedBenefits = <PayrollLine>[];
+    int fixedBenefitsTotal = 0;
+    int fixedBenefitsInsurable = 0;
+    int fixedBenefitsTaxable = 0;
+    void addFixedBenefit(
+      String key,
+      String name,
+      int amountRial,
+      bool insurable,
+      bool taxable,
+    ) {
+      final String cleanName = name.trim();
+      if (amountRial <= 0 || cleanName.isEmpty) return;
+      fixedBenefits.add(
+        PayrollLine(key: key, label: cleanName, amountRial: amountRial),
+      );
+      fixedBenefitsTotal += amountRial;
+      if (insurable) fixedBenefitsInsurable += amountRial;
+      if (taxable) fixedBenefitsTaxable += amountRial;
+    }
+
+    addFixedBenefit(
+      'fixedBenefit1',
+      parameters.fixedBenefit1Name,
+      parameters.fixedBenefit1AmountRial,
+      parameters.fixedBenefit1Insurable,
+      parameters.fixedBenefit1Taxable,
+    );
+    addFixedBenefit(
+      'fixedBenefit2',
+      parameters.fixedBenefit2Name,
+      parameters.fixedBenefit2AmountRial,
+      parameters.fixedBenefit2Insurable,
+      parameters.fixedBenefit2Taxable,
+    );
+
     final int grossEarnings = baseSalary +
         seniorityPay +
         parameters.housingAllowanceRial +
         parameters.foodAllowanceRial +
         marriagePay +
+        fixedBenefitsTotal +
         overtimePay +
         nightShiftPay +
         holidayPay +
@@ -151,7 +190,8 @@ class PayrollService {
     // --- Insurance -------------------------------------------------------
     // Mission allowance is not insurance-bearing by default.
     final int nonInsurableEarnings = missionPayRounded +
-        (parameters.marriageAllowanceInsurable ? 0 : marriagePay);
+        (parameters.marriageAllowanceInsurable ? 0 : marriagePay) +
+        (fixedBenefitsTotal - fixedBenefitsInsurable);
     final int rawInsuranceBase = grossEarnings - nonInsurableEarnings;
     final int insuranceBase = parameters.insuranceCeilingRial > 0 &&
             rawInsuranceBase > parameters.insuranceCeilingRial
@@ -164,7 +204,8 @@ class PayrollService {
 
     // --- Tax -------------------------------------------------------------
     final int nonTaxableEarnings =
-        parameters.marriageAllowanceTaxable ? 0 : marriagePay;
+        (parameters.marriageAllowanceTaxable ? 0 : marriagePay) +
+            (fixedBenefitsTotal - fixedBenefitsTaxable);
     final int taxableBeforeExemption =
         grossEarnings - nonTaxableEarnings - insuranceEmployee;
     final int taxable = (taxableBeforeExemption -
@@ -204,6 +245,7 @@ class PayrollService {
       marriageAllowanceRial: marriagePay,
       marriageAllowanceInsurable: parameters.marriageAllowanceInsurable,
       marriageAllowanceTaxable: parameters.marriageAllowanceTaxable,
+      fixedBenefits: fixedBenefits,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),

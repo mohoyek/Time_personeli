@@ -534,6 +534,216 @@ void main() {
     expect(oldParams.marriageAllowanceTaxable, isTrue);
   });
 
+  test('fixed benefit with zero amount or empty name is not applied', () {
+    final LawParameters zeroAmount = baseParameters().copyWith(
+      fixedBenefit1Name: 'حق مسکن',
+      fixedBenefit1AmountRial: 0,
+    );
+    final PayrollResult noAmount = service.calculate(
+      month: month,
+      parameters: zeroAmount,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+    expect(noAmount.grossEarningsRial, 151000000);
+    expect(noAmount.fixedBenefits, isEmpty);
+    expect(
+      noAmount.earningLines.any((PayrollLine line) =>
+          line.key == 'fixedBenefit1'),
+      isFalse,
+    );
+
+    final LawParameters emptyName = baseParameters().copyWith(
+      fixedBenefit1Name: '   ',
+      fixedBenefit1AmountRial: 15000000,
+    );
+    final PayrollResult noName = service.calculate(
+      month: month,
+      parameters: emptyName,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+    expect(noName.grossEarningsRial, 151000000);
+    expect(noName.fixedBenefits, isEmpty);
+  });
+
+  test('a fixed benefit with name and amount is added to gross', () {
+    final LawParameters params = baseParameters().copyWith(
+      fixedBenefit1Name: 'حق مسکن ویژه',
+      fixedBenefit1AmountRial: 15000000,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    expect(result.grossEarningsRial, 166000000);
+    expect(result.insuranceBaseRial, 166000000);
+    expect(result.fixedBenefits, hasLength(1));
+    expect(result.fixedBenefits.single.label, 'حق مسکن ویژه');
+    expect(result.fixedBenefits.single.amountRial, 15000000);
+    expect(
+      result.earningLines.any((PayrollLine line) =>
+          line.key == 'fixedBenefit1' &&
+          line.label == 'حق مسکن ویژه' &&
+          line.amountRial == 15000000),
+      isTrue,
+    );
+  });
+
+  test('a non-insurable fixed benefit stays out of the insurance base', () {
+    final LawParameters params = baseParameters().copyWith(
+      fixedBenefit1Name: 'حق مسکن ویژه',
+      fixedBenefit1AmountRial: 15000000,
+      fixedBenefit1Insurable: false,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    expect(result.grossEarningsRial, 166000000);
+    expect(result.insuranceBaseRial, 151000000);
+    expect(result.insuranceEmployeeRial, (151000000 * 0.07).round());
+  });
+
+  test('a non-taxable fixed benefit stays out of the tax base', () {
+    final LawParameters taxable = baseParameters().copyWith(
+      fixedBenefit1Name: 'حق مسکن ویژه',
+      fixedBenefit1AmountRial: 15000000,
+      fixedBenefit1Taxable: true,
+    );
+    final LawParameters exempt = taxable.copyWith(fixedBenefit1Taxable: false);
+    final PayrollResult withTax = service.calculate(
+      month: month,
+      parameters: taxable,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+    final PayrollResult noTax = service.calculate(
+      month: month,
+      parameters: exempt,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    expect(noTax.grossEarningsRial, withTax.grossEarningsRial);
+    expect(noTax.insuranceEmployeeRial, withTax.insuranceEmployeeRial);
+    expect(withTax.taxableIncomeRial - noTax.taxableIncomeRial, 15000000);
+    expect(noTax.taxRial, lessThan(withTax.taxRial));
+  });
+
+  test('both fixed benefits can be applied together', () {
+    final LawParameters params = baseParameters().copyWith(
+      fixedBenefit1Name: 'حق مسکن',
+      fixedBenefit1AmountRial: 15000000,
+      fixedBenefit1Insurable: true,
+      fixedBenefit1Taxable: true,
+      fixedBenefit2Name: 'بن کارگری',
+      fixedBenefit2AmountRial: 10000000,
+      fixedBenefit2Insurable: false,
+      fixedBenefit2Taxable: true,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+
+    expect(result.grossEarningsRial, 176000000);
+    // Only the first benefit is insurable: 151,000,000 + 15,000,000.
+    expect(result.insuranceBaseRial, 166000000);
+    expect(result.fixedBenefits, hasLength(2));
+    expect(result.fixedBenefits[0].label, 'حق مسکن');
+    expect(result.fixedBenefits[0].amountRial, 15000000);
+    expect(result.fixedBenefits[1].label, 'بن کارگری');
+    expect(result.fixedBenefits[1].amountRial, 10000000);
+  });
+
+  test('fixed benefits survive a snapshot round trip', () {
+    final LawParameters params = baseParameters().copyWith(
+      fixedBenefit1Name: 'کمک مسکن',
+      fixedBenefit1AmountRial: 15000000,
+      fixedBenefit1Insurable: false,
+      fixedBenefit1Taxable: true,
+      fixedBenefit2Name: 'بن تجاری',
+      fixedBenefit2AmountRial: 10000000,
+      fixedBenefit2Insurable: true,
+      fixedBenefit2Taxable: false,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      computedAt: DateTime(2025, 1, 1),
+    );
+    final MonthlyCalc saved = MonthlyCalc(
+      monthKey: month.key,
+      monthStart: month.firstDay,
+      lawVersionId: 1,
+      lawVersionLabel: 'test',
+      parameters: params,
+      result: result,
+      computedAt: result.computedAt,
+    );
+    final MonthlyCalc restored = MonthlyCalc.fromDbMap(saved.toDbMap());
+
+    expect(restored.parameters.fixedBenefit1Name, 'کمک مسکن');
+    expect(restored.parameters.fixedBenefit1AmountRial, 15000000);
+    expect(restored.parameters.fixedBenefit1Insurable, isFalse);
+    expect(restored.parameters.fixedBenefit1Taxable, isTrue);
+    expect(restored.parameters.fixedBenefit2Name, 'بن تجاری');
+    expect(restored.parameters.fixedBenefit2AmountRial, 10000000);
+    expect(restored.parameters.fixedBenefit2Insurable, isTrue);
+    expect(restored.parameters.fixedBenefit2Taxable, isFalse);
+    expect(restored.result.fixedBenefits, hasLength(2));
+    expect(restored.result.fixedBenefits[0].label, 'کمک مسکن');
+    expect(restored.result.netPayRial, result.netPayRial);
+  });
+
+  test('old snapshot without fixed benefit fields adds nothing', () {
+    final LawParameters oldParams = LawParameters.fromJson(
+      <String, dynamic>{'baseMonthlySalaryRial': 120000000},
+    );
+    expect(oldParams.fixedBenefit1Name, 'حق مسکن');
+    expect(oldParams.fixedBenefit1AmountRial, 0);
+    expect(oldParams.fixedBenefit1Insurable, isTrue);
+    expect(oldParams.fixedBenefit1Taxable, isTrue);
+    expect(oldParams.fixedBenefit2Name, 'بن کارگری');
+    expect(oldParams.fixedBenefit2AmountRial, 0);
+    expect(oldParams.fixedBenefit2Insurable, isFalse);
+    expect(oldParams.fixedBenefit2Taxable, isTrue);
+
+    final Map<String, dynamic> oldJson = <String, dynamic>{
+      'monthKey': month.key,
+      'grossEarningsRial': 160000000,
+      'netPayRial': 145000000,
+    };
+    final PayrollResult parsed = PayrollResult.fromJson(oldJson);
+    expect(parsed.fixedBenefits, isEmpty);
+    expect(
+      parsed.earningLines.any((PayrollLine line) =>
+          line.key == 'fixedBenefit1' || line.key == 'fixedBenefit2'),
+      isFalse,
+    );
+    expect(parsed.grossEarningsRial, 160000000);
+    expect(parsed.netPayRial, 145000000);
+  });
+
   test('payroll result survives a JSON round trip', () {
     final PayrollResult result = service.calculate(
       month: month,
