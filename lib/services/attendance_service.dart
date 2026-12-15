@@ -4,6 +4,8 @@
 /// call these functions, so the numbers cannot drift apart.
 library;
 
+import '../core/format.dart';
+
 /// Work entry mode of the app.
 enum WorkEntryMode { manual, attendance }
 
@@ -86,6 +88,46 @@ class AttendanceDay {
     final int extra = workedMinutes - required;
     return extra > 0 ? extra : 0;
   }
+}
+
+/// Largest daily required time the settings form accepts, in hours.
+const double maxDailyRequiredHours = 24;
+
+/// Largest monthly required time the settings form accepts, in hours.
+const double maxMonthlyRequiredHours = 300;
+
+/// Reads hours typed in the settings form into stored minutes.
+///
+/// 8 -> 480, 7.5 -> 450. Null when the text is not a valid non-negative
+/// number. Storage stays in minutes; only the input unit changed.
+int? requiredMinutesFromHoursText(String text) {
+  final num? hours = parseNumber(text);
+  if (hours == null || hours < 0) return null;
+  return (hours * 60).round();
+}
+
+/// Text shown in the hours field for a stored minute value (480 -> «۸»).
+String requiredHoursText(int minutes) =>
+    formatNumber(minutes / 60, decimals: 2);
+
+/// Persian error for the daily required-hours field, or null when it is valid.
+String? dailyRequiredHoursError(String text) {
+  final num? hours = parseNumber(text);
+  if (hours == null || hours < 0) return 'موظفی روزانه را درست وارد کنید.';
+  if (hours > maxDailyRequiredHours) {
+    return 'موظفی روزانه نباید بیشتر از ۲۴ ساعت باشد.';
+  }
+  return null;
+}
+
+/// Persian error for the monthly required-hours field, or null when valid.
+String? monthlyRequiredHoursError(String text) {
+  final num? hours = parseNumber(text);
+  if (hours == null || hours < 0) return 'موظفی ماهانه را درست وارد کنید.';
+  if (hours > maxMonthlyRequiredHours) {
+    return 'موظفی ماهانه نباید بیشتر از ۳۰۰ ساعت باشد.';
+  }
+  return null;
 }
 
 /// Overtime of one month under both rules.

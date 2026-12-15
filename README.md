@@ -411,7 +411,7 @@ start, not database work. Section 14 says what could not be measured.
 | Rule edit in place | Edit a rule version that no saved month uses: the table must keep one row with a new `updated_at` |
 | Rule edit of a used version | Edit a version that a saved month uses: a new row must appear and the saved month's payroll must not change |
 | Rule delete | Delete an unused version (works) and a used version (blocked with the Persian message) |
-| Attendance day | Switch to «ورود و خروج», enter 08:00–17:00 with a 60 minute break: worked time must show ۸ ساعت |
+| Attendance day | Switch to «شناور», enter 08:00–17:00 with a 60 minute break: worked time must show ۸ ساعت |
 | Overnight shift | Enter 22:00–06:00: it must count 8 hours and show «شیفت شب» |
 | Overtime basis | Set the basis to ماهانه and check that the monthly summary and payroll use the monthly minutes |
 | Old backup | Restore a backup made before this version: the data must open and overtime must show in minutes |
@@ -463,7 +463,7 @@ converted by it.
 
 * **دستی (manual)** — the default. You type regular hours, overtime minutes and night
   hours. Nothing else changes.
-* **ورود و خروج (attendance)** — you pick clock-in and clock-out with a 24-hour time
+* **شناور (attendance)** — the label is «شناور»; the internal id stays `attendance`. You pick clock-in and clock-out with a 24-hour time
   picker (or press «اکنون» for the current time) and enter the day's break in minutes.
   The break field starts from the default break setting. The sheet shows the worked time
   live («۲ ساعت و ۲۰ دقیقه») and warns when both times are equal or when the day is over

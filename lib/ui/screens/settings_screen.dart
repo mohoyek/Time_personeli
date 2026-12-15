@@ -57,8 +57,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _insurance.text = settings.insuranceNumber;
       _printNote.text = settings.printNote;
       _copies.text = formatNumber(settings.printCopies);
-      _dailyRequired.text = formatNumber(settings.dailyRequiredMinutes);
-      _monthlyRequired.text = formatNumber(settings.monthlyRequiredMinutes);
+      _dailyRequired.text = requiredHoursText(settings.dailyRequiredMinutes);
+      _monthlyRequired.text =
+          requiredHoursText(settings.monthlyRequiredMinutes);
       _breakMinutes.text = formatNumber(settings.defaultBreakMinutes);
       _fixedOvertimeRate.text =
           formatNumber(settings.fixedOvertimeHourlyRate);
@@ -87,6 +88,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   }
 
   Future<void> _save() async {
+    final String? dailyError = dailyRequiredHoursError(_dailyRequired.text);
+    final String? monthlyError =
+        monthlyRequiredHoursError(_monthlyRequired.text);
+    if (dailyError != null || monthlyError != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            <String>[dailyError, monthlyError]
+                .where((String? error) => error != null)
+                .cast<String>()
+                .join(' '),
+          ),
+        ),
+      );
+      return;
+    }
     setState(() => _saving = true);
     // Read the persisted row so backup paths and flags set on other screens
     // are preserved.
@@ -104,9 +121,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             themeMode: _themeMode,
             workEntryMode: _entryMode,
             dailyRequiredMinutes:
-                parseInteger(_dailyRequired.text).clamp(0, 1440),
+                requiredMinutesFromHoursText(_dailyRequired.text) ?? 0,
             monthlyRequiredMinutes:
-                parseInteger(_monthlyRequired.text).clamp(0, 744 * 60),
+                requiredMinutesFromHoursText(_monthlyRequired.text) ?? 0,
             defaultBreakMinutes:
                 parseInteger(_breakMinutes.text).clamp(0, 1440),
             overtimeBasis: _overtimeBasis,
@@ -229,7 +246,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               ),
                               ButtonSegment<WorkEntryMode>(
                                 value: WorkEntryMode.attendance,
-                                label: Text('ورود و خروج'),
+                                label: Text('شناور'),
                               ),
                             ],
                             selected: <WorkEntryMode>{_entryMode},
@@ -239,7 +256,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           const SizedBox(height: 6),
                           Text(
                             _entryMode == WorkEntryMode.attendance
-                                ? 'ساعت ورود و خروج و مدت استراحت ثبت می‌شود. '
+                                ? 'شناور: ساعت ورود و خروج و مدت استراحت ثبت می‌شود. '
                                     'روزهای قدیمی که ساعت ندارند، دستی می‌مانند.'
                                 : 'ساعت کارکرد و اضافه‌کاری را خودتان وارد می‌کنید.',
                             style: TextStyle(
@@ -273,8 +290,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                           ),
                           const SizedBox(height: 6),
                           Text(
-                            'روزانه: هر روز، ساعت‌های بیش از نیاز روز. '
-                            'ماهانه: جمع ساعت‌های ماه منهای نیاز ماه.',
+                            'روزانه: هر روز، ساعت‌های بیش از موظفی روز. '
+                            'ماهانه: جمع ساعت‌های ماه منهای موظفی ماه.',
                             style: TextStyle(
                               fontSize: 10.5,
                               height: 1.7,
@@ -282,16 +299,16 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          _minutesField(
+                          _hoursField(
                             _dailyRequired,
-                            'نیاز روزانه (دقیقه)',
-                            hint: 'پیش‌فرض ۴۸۰ دقیقه (۸ ساعت)',
+                            'موظفی روزانه (ساعت)',
+                            hint: 'پیش‌فرض ۸ ساعت',
                           ),
                           const SizedBox(height: 10),
-                          _minutesField(
+                          _hoursField(
                             _monthlyRequired,
-                            'نیاز ماهانه (دقیقه)',
-                            hint: 'پیش‌فرض ۱۰٬۵۶۰ دقیقه (۱۷۶ ساعت)',
+                            'موظفی ماهانه (ساعت)',
+                            hint: 'پیش‌فرض ۱۷۶ ساعت',
                           ),
                           const SizedBox(height: 10),
                           _minutesField(
@@ -433,6 +450,31 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? const <TextInputFormatter>[ThousandsInputFormatter()]
           : null,
       decoration: InputDecoration(labelText: label),
+    );
+  }
+
+  /// Required time is typed in hours (8 or 7.5) and stored in minutes. The
+  /// helper shows the stored value in the compact H:MM form.
+  Widget _hoursField(
+    TextEditingController controller,
+    String label, {
+    String? hint,
+  }) {
+    final int? minutes = requiredMinutesFromHoursText(controller.text);
+    return TextField(
+      controller: controller,
+      keyboardType: const TextInputType.numberWithOptions(decimal: true),
+      inputFormatters: const <TextInputFormatter>[
+        ThousandsInputFormatter(decimals: 2),
+      ],
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(
+        labelText: label,
+        hintText: hint,
+        suffixText: 'ساعت',
+        helperText:
+            minutes == null ? null : 'معادل ${formatMinutesCompact(minutes)}',
+      ),
     );
   }
 

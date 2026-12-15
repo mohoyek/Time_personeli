@@ -86,6 +86,38 @@ void main() {
     });
   });
 
+  group('required hours input', () {
+    test('hours are stored as minutes', () {
+      expect(requiredMinutesFromHoursText('8'), 480);
+      expect(requiredMinutesFromHoursText('7.5'), 450);
+      expect(requiredMinutesFromHoursText('۷٫۵'), 450);
+      expect(requiredMinutesFromHoursText(''), isNull);
+    });
+
+    test('existing minutes display as hours and as compact H:MM', () {
+      expect(requiredHoursText(480), '۸');
+      expect(formatMinutesCompact(480), '۸:۰۰');
+      expect(requiredHoursText(450), '۷٫۵');
+      expect(formatMinutesCompact(450), '۷:۳۰');
+    });
+
+    test('daily hours above 24 are rejected with a Persian error', () {
+      expect(dailyRequiredHoursError('24'), isNull);
+      expect(dailyRequiredHoursError('8'), isNull);
+      final String? error = dailyRequiredHoursError('25');
+      expect(error, isNotNull);
+      expect(error, contains('۲۴ ساعت'));
+    });
+
+    test('monthly hours above 300 are rejected with a Persian error', () {
+      expect(monthlyRequiredHoursError('300'), isNull);
+      expect(monthlyRequiredHoursError('176'), isNull);
+      final String? error = monthlyRequiredHoursError('400');
+      expect(error, isNotNull);
+      expect(error, contains('۳۰۰ ساعت'));
+    });
+  });
+
   group('OvertimeBreakdown', () {
     test('daily basis sums each day above the daily requirement', () {
       final OvertimeBreakdown breakdown = OvertimeBreakdown.compute(

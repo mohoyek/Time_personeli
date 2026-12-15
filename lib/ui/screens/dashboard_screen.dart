@@ -250,7 +250,7 @@ class DashboardScreen extends ConsumerWidget {
 
   String _daySubtitle(WorkDay day, int fallbackBreak) {
     final List<String> parts = <String>[formatWeekday(day.date)];
-    if (day.isAttendance) parts.add('ورود و خروج');
+    if (day.isAttendance) parts.add('شناور');
     if (day.overtimeMinutes > 0) {
       parts.add('اضافه‌کاری ${formatMinutes(day.overtimeMinutes)}');
     }
