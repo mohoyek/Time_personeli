@@ -236,18 +236,20 @@ Only **Vazirmatn Regular and Bold** are embedded; no other weight is listed in
 
 | Table | Purpose |
 | --- | --- |
-| `law_versions` | one row per rule version: `label`, `effective_from`, full `parameters` JSON, `note`, `created_at` |
+| `law_versions` | one row per rule version: `label`, `effective_from`, full `parameters` JSON (including marriage allowance and fixed benefits), `note`, `created_at` |
 | `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `is_holiday`, `leave_type`, `mission_id`, `note` |
 | `missions` | `start_date`, `end_date`, `days`, `destination`, `allowance_per_day_rial`, `note` |
-| `monthly_calcs` | one row per Jalali month: rule version id + label, **full parameter snapshot**, computed result JSON, `computed_at` |
-| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode**, **work entry mode, daily/monthly required minutes, default break, overtime basis** |
+| `monthly_calcs` | one row per Jalali month: rule version id + label, **full parameter snapshot**, computed result JSON (including benefit and adjustment snapshot), `computed_at` |
+| `monthly_adjustments` | per-month custom benefits/deductions: `year_month`, `kind` (`benefit` / `deduction`), `name`, `amount`, `is_insurable`, `is_taxable`, `note`, `created_at` |
+| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode**, **work entry mode, daily/monthly required minutes, default break, overtime basis, overtime mode, fixed overtime hourly rate, married flag** |
 
-See sections 16–20 for work entry modes, units, the overtime basis, rule versions and
-migration notes.
+See sections 16–26 for work entry modes, units, the overtime basis and modes, rule versions,
+marriage allowance, fixed benefits, monthly adjustments, labels and migration notes.
 
 ### Schema migrations
 
-`AppInfo.schemaVersion` is now **2**. Version 1 is the MVP baseline.
+`AppInfo.schemaVersion` is now **6**. Version 1 is the MVP baseline; the full history is in
+section 20.
 
 * **Version 2** adds the appearance setting. `settings` is a key/value table, so no column
   is added: `AppDatabase._migrate` inserts `theme_mode = system` once
@@ -274,21 +276,31 @@ Money is stored in **rial** (`int`), hours are `double`.
 dailyRate  = baseMonthlySalary / dailyDivisor              (default 30)
 hourlyRate = dailyRate / standardDailyHours                (default 7.33)
 
-overtimePay       = overtimeHours * hourlyRate * overtimeMultiplier        (default 1.4)
+overtimePay       = overtimeHours * hourlyRate * overtimeMultiplier        (mode law, default 1.4)
+                    overtimeHours * fixed_overtime_hourly_rate              (mode fixed_hourly)
 nightShiftPay     = nightHours    * hourlyRate * nightShiftExtraRate      (default 35%)
 holidayPay        = holidayRegularHours * hourlyRate * holidayExtraRate   (default 40%)
 seniorityPay      = baseMonthlySalary * seniorityAnnualRate * seniorityYears
 missionPay        = missionDays * (mission.allowancePerDay ?? missionAllowancePerDayRial)
+marriagePay       = marriageAllowance if is_married and amount > 0 else 0
 
+monthBenefits     = marriagePay + applied fixed benefits + custom benefits
 gross             = base + seniority + housing + food + overtime
-                    + night + holiday + mission
-insuranceBase     = (gross - missionPay), capped by insuranceCeilingRial (0 = no cap)
+                    + night + holiday + mission + monthBenefits
+insuranceBase     = sum of insurable parts (mission is never insurable;
+                    each benefit follows its own insurable flag),
+                    capped by insuranceCeilingRial (0 = no cap)
 insuranceEmployee = insuranceBase * employeeInsuranceRate    (default 7%)
 insuranceEmployer = insuranceBase * employerInsuranceRate    (default 23%)
-taxableIncome     = max(0, gross - insuranceEmployee - taxExemptionMonthlyRial)
+taxableParts      = gross - non-taxable benefits
+                    (each benefit follows its own taxable flag)
+taxableIncome     = max(0, taxableParts - insuranceEmployee - taxExemptionMonthlyRial)
 tax               = progressive brackets on taxableIncome
-netPay            = gross - (insuranceEmployee + tax + unpaidLeaveDeduction)
+netPay            = gross - (insuranceEmployee + tax + unpaidLeaveDeduction + custom deductions)
 ```
+
+Custom deductions are taken from net pay only: they are not in the insurance or tax base.
+All existing rule parameter values are unchanged.
 
 **Mission days** come from the `missions` table, clipped to the selected month. A day also
 counts as a mission day when its `work_day.mission_id` is set but the mission record is gone.
@@ -337,7 +349,8 @@ The backup contains no credentials or secrets. The SQLite file itself is never c
 
 * Sheet 1 «کارکرد روزانه»: Jalali date, weekday, regular/overtime/night hours, holiday,
   leave, mission, note, plus a totals row.
-* Sheet 2 «خلاصه ماه»: settings header, all earnings and deductions, net pay.
+* Sheet 2 «خلاصه ماه»: settings header, all earnings and deductions (including marriage, fixed benefits and custom entries when present), overtime mode label, net pay. Numeric value cells are right-aligned.
+* Sheet 3 `Adjustments`: only when the month has custom adjustments. Columns: kind, name, amount (numeric), insurable, taxable, note.
 * Both sheets are RTL (`sheet.isRTL = true`).
 * Hours and amounts are written as `DoubleCellValue` / `IntCellValue`, so Excel treats them
   as numbers and `SUM` works. Jalali dates are text on purpose.
@@ -347,6 +360,8 @@ The backup contains no credentials or secrets. The SQLite file itself is never c
 * A4, RTL, embedded **Vazirmatn** (Regular + Bold from `assets/fonts/`).
 * Header: name, job title, workplace, Jalali month and creation date.
 * Summary strip, daily table, earnings/deductions tables, net-pay box, signature lines.
+* The overtime mode label is printed under the summary strip.
+* «مزایای ماه» (marriage, fixed benefits, custom benefits) and «کسورات ماه» (custom deductions) sections appear only when they have entries. The PDF layout and template interface are otherwise unchanged.
 * The page is always white with black text, in light and dark mode alike.
 * `PdfReportTemplate` is an interface with an id and a title. `MonthlySummaryTemplate` is
   registered in `PdfReportService.templates`. Phase 2 only adds a `PayslipTemplate` and one
@@ -414,6 +429,12 @@ start, not database work. Section 14 says what could not be measured.
 | Attendance day | Switch to «شناور», enter 08:00–17:00 with a 60 minute break: worked time must show ۸ ساعت |
 | Overnight shift | Enter 22:00–06:00: it must count 8 hours and show «شیفت شب» |
 | Overtime basis | Set the basis to ماهانه and check that the monthly summary and payroll use the monthly minutes |
+| Overtime mode — law | Save a month with «قانون کار». Payroll, PDF and Excel must show «قانون کار» and the rule-based overtime pay |
+| Overtime mode — fixed hourly | Switch to «ثابت ساعتی», enter a rate per hour, press «محاسبه دوباره» and save: overtime pay = minutes / 60 × rate; the saved law-mode month must keep its old numbers |
+| Marriage toggle | Set «حق تاهل» in «قوانین», turn «متأهل» on in Settings: gross, insurance and tax must follow the flags; turn it off and recalculate: the allowance must be gone |
+| Fixed benefits | Set name + amount for each benefit in «قوانین»: applied in gross per flags; set amount back to 0: hidden |
+| Custom benefit | In «حقوق» press «افزودن مزایا», add a benefit with both checkboxes: it must appear in gross/insurance/tax and in PDF/Excel after recalculation |
+| Custom deduction | Press «افزودن کسورات», add a deduction: only net pay must drop; delete it and recalculate: it must disappear |
 | Old backup | Restore a backup made before this version: the data must open and overtime must show in minutes |
 
 ---
@@ -428,7 +449,8 @@ What was checked and what was not:
 * `flutter pub get` succeeds with the new dev dependencies.
 * `flutter analyze` reports no errors and no warnings.
 * `flutter test` passes the payroll, Jalali-month, tax, snapshot, rules edit/delete,
-  number formatter/parser, attendance and database migration tests.
+  number formatter/parser, attendance, required-hours, overtime mode, marriage allowance,
+  fixed benefits, monthly adjustments, month snapshot flow and database migration tests.
 * The icon and splash generators run and their files exist before the build.
 * `flutter build windows --release` produces `windows-release`.
 * `flutter build apk --debug` produces `android-apk-debug`.
@@ -444,12 +466,14 @@ What was checked and what was not:
 * Backup, restore and undo on real folders.
 * The iOS build.
 * A store-signed Android release (CI is debug-signed).
-* The attendance UI on a real screen (time pickers, warnings, overnight indicator).
+* The attendance UI on a real screen with the new «شناور» label and the hours-based required fields.
+* The overtime mode radio group in dark mode.
+* The custom adjustment sheet (add, validate, delete) on a real screen.
 * Overnight shifts and hybrid months with real data.
-* The PDF layout with the extra overtime-basis line.
-* Excel columns summing in Microsoft Excel.
-* Restoring a backup made before this version.
-* Dark mode with the new attendance fields.
+* The PDF layout with the «مزایای ماه» and «کسورات ماه» sections and the overtime mode line.
+* Excel columns summing and the `Adjustments` sheet opening in Microsoft Excel.
+* Restoring a backup made before this version (and after the schema 6 migration).
+* Dark mode with the new attendance, overtime-mode and marriage fields.
 
 Please run `flutter pub get`, `flutter analyze` and `flutter test` locally, then the app,
 and go through the acceptance checklist in section 13.
@@ -468,6 +492,9 @@ converted by it.
   The break field starts from the default break setting. The sheet shows the worked time
   live («۲ ساعت و ۲۰ دقیقه») and warns when both times are equal or when the day is over
   16 hours; it still lets you save.
+
+The mode label is **«شناور»**. The internal identifier stays `attendance` (enum value, DB values
+and the `work_entry_mode` setting are unchanged), so existing data keeps working.
 
 Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری». Switching modes never rewrites a row:
 
@@ -497,8 +524,15 @@ Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری�
 
 Set in «تنظیمات ← مبنای اضافه‌کاری»:
 
-* **روزانه (daily)**: each day, `max(0, worked − daily required minutes)`.
-* **ماهانه (monthly)**: `max(0, sum of worked minutes − monthly required minutes)`.
+* **روزانه (daily)**: each day, `max(0, worked − موظفی روزانه)`.
+* **ماهانه (monthly)**: `max(0, sum of worked minutes − موظفی ماهانه)`.
+
+**Required hours are now entered in hours.** The Settings labels are «موظفی روزانه» and
+«موظفی ماهانه». You type decimal hours (8 or 7.5); the value is stored as **minutes** with
+`round(hours × 60)`. The keys `daily_required_minutes` / `monthly_required_minutes` are
+unchanged and existing stored minutes stay as they are (no data migration). Under each field
+the compact `H:MM` form is shown (480 → «۸:۰۰»). Daily above 24 hours and monthly above
+300 hours are rejected with a Persian message.
 
 Both values are computed and shown in the monthly summary and the PDF; payroll uses the
 selected one. Payroll pricing itself is unchanged: the chosen minutes are converted to
@@ -525,7 +559,7 @@ snapshot.
 
 ## 20. Migration notes
 
-Schema history (`AppInfo.schemaVersion` = **5**):
+Schema history (`AppInfo.schemaVersion` = **6**):
 
 | Version | Change |
 | --- | --- |
@@ -534,10 +568,19 @@ Schema history (`AppInfo.schemaVersion` = **5**):
 | 3 | `law_versions.updated_at` for in-place edits |
 | 4 | `work_days.overtime_hours` → `overtime_minutes` (integer minutes) |
 | 5 | `work_days.clock_in_minutes`, `clock_out_minutes`, `break_minutes` and the attendance settings |
+| 6 | `monthly_adjustments` table; settings keys `overtime_mode`, `fixed_overtime_hourly_rate`, `is_married` |
 
 The hours column is **dropped**: the table is rebuilt (rows copied with
 `round(hours × 60)`), because older Android SQLite builds do not support
 `ALTER TABLE ... DROP COLUMN`. Every migration checks first, so it is safe to run twice.
+
+**Rule fields stay in JSON.** The marriage allowance and fixed-benefit fields (and the
+overtime-mode / married settings) are stored in the existing `law_versions.parameters` and
+`monthly_calcs` JSON, not in new SQL columns; the `settings` table is key/value, so the new
+settings are rows. Schema 6 only creates `monthly_adjustments` and inserts the missing
+settings keys with `ConflictAlgorithm.ignore`. Old parameter and snapshot JSON decodes the
+new fields as 0 / the documented flag defaults, so old saved months render exactly their
+original numbers and no `monthly_calcs` row is migrated.
 
 **Restore of an old backup**: restore is allowed. The zip's `database.db` is written over
 the current file and reopened, which runs the same migrations as a normal app start. A
@@ -547,7 +590,86 @@ manifest version check are unchanged.
 
 ---
 
-## 21. Phase 2 (payslip) — already prepared
+## 22. Overtime modes
+
+Set in «تنظیمات ← نحوه محاسبه اضافه‌کاری». The choice is stored under `overtime_mode`.
+
+* **قانون کار (`law`)** — the default. Overtime pay = `(overtime_minutes / 60) × hourly rate × overtime multiplier`.
+  The hourly rate and the multiplier come from the rule version. Existing users see no change.
+* **ثابت ساعتی (`fixed_hourly`)** — a fixed rial rate per overtime hour, independent of the
+  base salary: `overtime_pay = (overtime_minutes / 60) × fixed_overtime_hourly_rate`
+  (rounded to rial). The rate field appears under this mode only.
+
+Only one mode is active. Example: 140 minutes at 100,000 rial per hour = 233,333.33 → 233,333 rial.
+
+**Snapshot:** the mode and the fixed rate used are stored in the month snapshot
+(`monthly_calcs.result` keys `overtime_mode` and `fixed_overtime_hourly_rate`), and the mode
+label («قانون کار» / «ثابت ساعتی») is shown in the Payroll screen, PDF and Excel. Switching
+the mode later never changes a saved month; press «محاسبه دوباره» and save to write a new
+snapshot. Old snapshots without these fields read as `law` with rate 0 and keep their numbers.
+
+## 23. Marriage allowance
+
+* In «قوانین ← حق تاهل»: amount in rial (default **0**) and two checkboxes:
+  «مشمول بیمه» and «مشمول مالیات» (both **true** by default).
+* In «تنظیمات ← اطلاعات شخصی»: the «متأهل» switch (`is_married`, default **false**).
+* Payroll adds the allowance to gross only when «متأهل» is on **and** the amount is above 0.
+  Insurance and tax follow the two rule flags.
+* The snapshot stores the allowance amount and flags in the rule parameters JSON and
+  `is_married` with the applied amount in the result JSON. Old snapshots default to
+  0 / false and add nothing.
+* PDF and Excel show «حق تاهل» only when it was applied and is above 0.
+
+## 24. Fixed benefits
+
+Two rule fields with editable names:
+
+| Field | Default name | Default amount | Default insurable | Default taxable |
+| --- | --- | --- | --- | --- |
+| `fixed_benefit_1_*` | حق مسکن | 0 | true | true |
+| `fixed_benefit_2_*` | بن کارگری | 0 | false | true |
+
+* Edit both in «قوانین ← مزایای ثابت»: name, amount (rial), «مشمول بیمه», «مشمول مالیات».
+* A benefit is added to gross only when the name is not empty **and** the amount is above 0.
+  Insurance and tax follow its own flags.
+* **To hide a benefit**, leave its amount at 0 (or clear the name). It is then not applied
+  and does not appear in the Payroll screen, PDF or Excel.
+* All eight fields are stored in the rule version and in the month snapshot JSON. Old
+  snapshots have amount 0, so nothing is added to past months.
+
+## 25. Monthly adjustments
+
+The «حقوق» screen has two buttons: «افزودن مزایا» and «افزودن کسورات».
+
+* Each entry belongs to one Jalali month (`year_month`, for example `1404-01`) and is stored
+  in `monthly_adjustments`: `kind` (`benefit` / `deduction`), `name`, `amount` (rial),
+  `is_insurable`, `is_taxable`, `note`, `created_at`.
+* **Benefit:** added to gross; insurance and tax follow its checkboxes (both true by default).
+* **Deduction:** subtracted from net pay after tax. It is never in the insurance or tax base
+  (the stored flags are 0).
+* The list is grouped by kind under the buttons. Each row shows the name, the formatted
+  amount and a delete icon with confirmation.
+* **Snapshot:** the month's entries are copied into the snapshot JSON array
+  (`monthly_calcs.result.adjustments`). Editing or deleting entries does not change a saved
+  month; press «محاسبه دوباره» and save to apply the change. Old snapshots have no array and
+  are treated as empty.
+* PDF gets «مزایای ماه» (marriage, fixed, custom) and «کسورات ماه» (custom) sections only
+  when entries exist. Excel adds matching summary rows and an `Adjustments` sheet
+  (kind, name, amount, insurable, taxable, note) only when the month has adjustments.
+
+## 26. Labels: شناور and required hours
+
+* **Attendance mode is now labeled شناور.** The internal identifier is still `attendance`
+  (enum value, DB values and the `work_entry_mode` key unchanged), so migrations and
+  snapshots are not affected. Clock-in/clock-out entry behavior is unchanged.
+* **Required hours are now entered in hours.** «موظفی روزانه» and «موظفی ماهانه» accept
+  decimal hours (8 or 7.5) and store **minutes** with `round(hours × 60)`. The keys
+  `daily_required_minutes` / `monthly_required_minutes` are unchanged and existing stored
+  minutes stay as they are (no data migration). The compact `H:MM` form is shown under each
+  field (480 → «۸:۰۰»). Daily above 24 hours and monthly above 300 hours are rejected with a
+  Persian message.
+
+## 27. Phase 2 (payslip) — already prepared
 
 * `PayrollService` is pure and takes a `LawParameters` snapshot.
 * `PayrollResult` already has base salary, allowances, overtime, night, holiday, mission,
