@@ -95,9 +95,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            <String>[dailyError, monthlyError]
-                .where((String? error) => error != null)
-                .cast<String>()
+            <String?>[dailyError, monthlyError]
+                .whereType<String>()
                 .join(' '),
           ),
         ),
