@@ -147,7 +147,8 @@ void main() {
     final MonthlyCalc saved = await service.calculateAndSave(month);
     expect(saved.result.adjustments, hasLength(1));
     expect(saved.result.adjustments.single.name, 'پاداش');
-    expect(saved.result.grossEarningsRial, 156000000);
+    // Base 120,000,000 + benefit 5,000,000 (housing and food are 0 here).
+    expect(saved.result.grossEarningsRial, 125000000);
   });
 
   test('deleting an adjustment disappears after recalculation', () async {
