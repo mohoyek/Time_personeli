@@ -215,8 +215,10 @@ class PayrollResult {
   /// Custom deductions of this month (PDF «کسورات ماه» section).
   List<PayrollLine> get monthDeductionLines => _customDeductionLines;
 
-  /// Ordered earnings lines, ready for a payslip template.
-  List<PayrollLine> get earningLines => <PayrollLine>[
+  /// Rule-based earnings of the month, without the month benefits (marriage,
+  /// fixed benefits, custom benefits). The PDF «حقوق و مزایا» table uses this
+  /// list; the benefits go to the «مزایای ماه» section.
+  List<PayrollLine> get regularEarningLines => <PayrollLine>[
         PayrollLine(
             key: 'base', label: 'حقوق پایه', amountRial: baseSalaryRial),
         if (seniorityPayRial > 0)
@@ -232,13 +234,6 @@ class PayrollResult {
         if (foodAllowanceRial > 0)
           PayrollLine(
               key: 'food', label: 'بن خواربار', amountRial: foodAllowanceRial),
-        if (marriageAllowanceRial > 0)
-          PayrollLine(
-              key: 'marriage',
-              label: 'حق تاهل',
-              amountRial: marriageAllowanceRial),
-        ...fixedBenefits,
-        ..._customBenefitLines,
         if (overtimePayRial > 0)
           PayrollLine(
               key: 'overtime',
@@ -262,8 +257,15 @@ class PayrollResult {
               key: 'other', label: 'سایر مزایا', amountRial: otherEarningsRial),
       ];
 
-  /// Ordered deduction lines, ready for a payslip template.
-  List<PayrollLine> get deductionLines => <PayrollLine>[
+  /// Full earnings list shown in the app: rule earnings plus month benefits.
+  List<PayrollLine> get earningLines => <PayrollLine>[
+        ...regularEarningLines,
+        ...monthEarningLines,
+      ];
+
+  /// Rule-based deductions, without the custom monthly deductions. The PDF
+  /// «کسورات» table uses this list; custom deductions go to «کسورات ماه».
+  List<PayrollLine> get regularDeductionLines => <PayrollLine>[
         if (insuranceEmployeeRial > 0)
           PayrollLine(
               key: 'insurance',
@@ -277,12 +279,17 @@ class PayrollResult {
               key: 'unpaidLeave',
               label: 'کسر مرخصی بدون حقوق',
               amountRial: unpaidLeaveDeductionRial),
-        ..._customDeductionLines,
         if (otherDeductionsRial > 0)
           PayrollLine(
               key: 'otherDeduction',
               label: 'سایر کسورات',
               amountRial: otherDeductionsRial),
+      ];
+
+  /// Full deduction list shown in the app: rule deductions plus custom ones.
+  List<PayrollLine> get deductionLines => <PayrollLine>[
+        ...regularDeductionLines,
+        ...monthDeductionLines,
       ];
 
   Map<String, dynamic> toJson() => <String, dynamic>{

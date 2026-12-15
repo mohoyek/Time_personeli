@@ -952,6 +952,55 @@ void main() {
     expect(old.netPayRial, 145000000);
   });
 
+  test('month sections separate rule lines from month benefits', () {
+    final LawParameters params = baseParameters().copyWith(
+      marriageAllowanceRial: 10000000,
+      fixedBenefit1Name: 'حق مسکن ویژه',
+      fixedBenefit1AmountRial: 15000000,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+      adjustments: <MonthlyAdjustment>[
+        benefit('پاداش', 5000000),
+        deduction('وام', 2000000),
+      ],
+    );
+
+    expect(
+      result.regularEarningLines.any((PayrollLine line) =>
+          line.key == 'marriage' ||
+          line.key == 'fixedBenefit1' ||
+          line.label == 'پاداش'),
+      isFalse,
+    );
+    expect(
+      result.monthEarningLines
+          .map((PayrollLine line) => line.label)
+          .toList(),
+      <String>['حق تاهل', 'حق مسکن ویژه', 'پاداش'],
+    );
+    expect(
+      result.monthDeductionLines
+          .map((PayrollLine line) => line.label)
+          .toList(),
+      <String>['وام'],
+    );
+    expect(
+      result.regularDeductionLines
+          .any((PayrollLine line) => line.label == 'وام'),
+      isFalse,
+    );
+    expect(result.earningLines.length,
+        result.regularEarningLines.length + result.monthEarningLines.length);
+    expect(result.deductionLines.length,
+        result.regularDeductionLines.length + result.monthDeductionLines.length);
+  });
+
   test('payroll result survives a JSON round trip', () {
     final PayrollResult result = service.calculate(
       month: month,

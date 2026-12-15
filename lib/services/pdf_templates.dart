@@ -149,6 +149,33 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
               pw.Expanded(child: _deductions(data, theme)),
             ],
           ),
+          if (data.result.monthEarningLines.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 12),
+            _amountTable(
+              title: 'مزایای ماه',
+              lines: data.result.monthEarningLines
+                  .map((PayrollLine line) => MapEntry<String, String>(
+                      line.label, formatNumber(line.amountRial)))
+                  .toList(growable: false),
+              totalLabel: 'جمع مزایای ماه',
+              totalValue: formatNumber(data.result.monthEarningLines.fold<int>(
+                  0, (int sum, PayrollLine line) => sum + line.amountRial)),
+              theme: theme,
+            ),
+          ],
+          if (data.result.monthDeductionLines.isNotEmpty) ...<pw.Widget>[
+            pw.SizedBox(height: 12),
+            _amountTable(
+              title: 'کسورات ماه',
+              lines: data.result.monthDeductionLines
+                  .map((PayrollLine line) => MapEntry<String, String>(
+                      line.label, formatNumber(line.amountRial)))
+                  .toList(growable: false),
+              totalLabel: 'جمع کسورات ماه',
+              totalValue: formatNumber(data.result.customDeductionsRial),
+              theme: theme,
+            ),
+          ],
           pw.SizedBox(height: 12),
           _netBox(data, theme),
           pw.SizedBox(height: 22),
@@ -320,7 +347,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
   pw.Widget _earnings(PdfReportData data, PdfTheme theme) {
     return _amountTable(
       title: 'حقوق و مزایا',
-      lines: data.result.earningLines
+      lines: data.result.regularEarningLines
           .map((PayrollLine line) =>
               MapEntry<String, String>(line.label, formatNumber(line.amountRial)))
           .toList(growable: false),
@@ -333,7 +360,7 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
   pw.Widget _deductions(PdfReportData data, PdfTheme theme) {
     return _amountTable(
       title: 'کسورات',
-      lines: data.result.deductionLines
+      lines: data.result.regularDeductionLines
           .map((PayrollLine line) =>
               MapEntry<String, String>(line.label, formatNumber(line.amountRial)))
           .toList(growable: false),

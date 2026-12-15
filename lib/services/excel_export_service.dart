@@ -6,6 +6,7 @@ import '../core/format.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/mission.dart';
+import '../models/monthly_adjustment.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import '../core/labels.dart';
@@ -107,16 +108,21 @@ class ExcelExportService {
 
     final Sheet summary = excel['خلاصه ماه'];
     summary.isRTL = true;
+    final CellStyle rightStyle =
+        CellStyle(horizontalAlign: HorizontalAlign.Right);
     summary.appendRow(<CellValue>[
       TextCellValue('شرح'),
       TextCellValue('مقدار'),
     ]);
+    // Row 0 is the header; each helper appends the next row.
+    int summaryRow = 1;
 
     void text(String label, String value) {
       summary.appendRow(<CellValue>[
         TextCellValue(label),
         TextCellValue(value),
       ]);
+      summaryRow += 1;
     }
 
     void money(String label, int? value) {
@@ -124,6 +130,12 @@ class ExcelExportService {
         TextCellValue(label),
         if (value == null) TextCellValue('') else IntCellValue(value),
       ]);
+      // Numeric value cell is right-aligned.
+      summary
+          .cell(CellIndex.indexByColumnRow(
+              columnIndex: 1, rowIndex: summaryRow))
+          .cellStyle = rightStyle;
+      summaryRow += 1;
     }
 
     void number(String label, double? value) {
@@ -131,6 +143,11 @@ class ExcelExportService {
         TextCellValue(label),
         if (value == null) TextCellValue('') else DoubleCellValue(value),
       ]);
+      summary
+          .cell(CellIndex.indexByColumnRow(
+              columnIndex: 1, rowIndex: summaryRow))
+          .cellStyle = rightStyle;
+      summaryRow += 1;
     }
 
     text('نام', settings.fullName);
@@ -177,6 +194,16 @@ class ExcelExportService {
         in result?.fixedBenefits ?? const <PayrollLine>[]) {
       money(benefit.label, benefit.amountRial);
     }
+    for (final MonthlyAdjustment entry
+        in result?.adjustments ?? const <MonthlyAdjustment>[]) {
+      final String name = entry.name.trim();
+      if (entry.kind != AdjustmentKind.benefit ||
+          name.isEmpty ||
+          entry.amountRial <= 0) {
+        continue;
+      }
+      money(name, entry.amountRial);
+    }
     money('اضافه‌کاری', result?.overtimePayRial);
     money('شب‌کاری', result?.nightShiftPayRial);
     money('فوق‌العاده تعطیل', result?.holidayPayRial);
@@ -185,9 +212,53 @@ class ExcelExportService {
     money('بیمه سهم کارگر', result?.insuranceEmployeeRial);
     money('مالیات', result?.taxRial);
     money('کسر مرخصی بدون حقوق', result?.unpaidLeaveDeductionRial);
+    for (final MonthlyAdjustment entry
+        in result?.adjustments ?? const <MonthlyAdjustment>[]) {
+      final String name = entry.name.trim();
+      if (entry.kind != AdjustmentKind.deduction ||
+          name.isEmpty ||
+          entry.amountRial <= 0) {
+        continue;
+      }
+      money(name, entry.amountRial);
+    }
     money('جمع کسورات', result?.totalDeductionsRial);
     money('خالص پرداختی', result?.netPayRial);
     money('بیمه سهم کارفرما (اطلاعی)', result?.insuranceEmployerRial);
+
+    // Custom monthly adjustments get their own sheet when any entry exists.
+    final List<MonthlyAdjustment> adjustments =
+        result?.adjustments ?? const <MonthlyAdjustment>[];
+    if (adjustments.isNotEmpty) {
+      final Sheet sheet = excel['Adjustments'];
+      sheet.isRTL = true;
+      sheet.appendRow(<CellValue>[
+        TextCellValue('نوع'),
+        TextCellValue('نام'),
+        TextCellValue('مبلغ'),
+        TextCellValue('مشمول بیمه'),
+        TextCellValue('مشمول مالیات'),
+        TextCellValue('توضیح'),
+      ]);
+      int rowIndex = 1;
+      for (final MonthlyAdjustment entry in adjustments) {
+        final bool isBenefit = entry.kind == AdjustmentKind.benefit;
+        sheet.appendRow(<CellValue>[
+          TextCellValue(isBenefit ? 'مزایا' : 'کسورات'),
+          TextCellValue(entry.name),
+          IntCellValue(entry.amountRial),
+          TextCellValue(
+              isBenefit ? (entry.insurable ? 'بله' : 'خیر') : 'خیر'),
+          TextCellValue(isBenefit ? (entry.taxable ? 'بله' : 'خیر') : 'خیر'),
+          TextCellValue(entry.note),
+        ]);
+        sheet
+            .cell(CellIndex.indexByColumnRow(
+                columnIndex: 2, rowIndex: rowIndex))
+            .cellStyle = rightStyle;
+        rowIndex += 1;
+      }
+    }
 
     excel.setDefaultSheet('کارکرد روزانه');
     final List<int>? bytes = excel.save();
