@@ -41,8 +41,7 @@ void main() {
       codes(<int>[
         0xFB90, // ک initial
         0xFEE4, // م medial
-        0xFB91, // ک medial
-        0xFEEA, // ه final (before ZWNJ)
+        0xFB8F, // ک final (before ZWNJ)
         0xFEEB, // ه initial (after ZWNJ)
         0xFEB0, // ز final
         0xFBFE, // ی initial
