@@ -2,13 +2,13 @@ import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 
 import '../core/format.dart';
+import '../core/labels.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/mission.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
-import '../core/labels.dart';
 import 'attendance_service.dart';
 
 /// Everything a PDF template may show. Passing the saved snapshot here (not a
@@ -33,8 +33,8 @@ class PdfReportData {
 
 /// A swappable PDF template.
 ///
-/// Phase 2 adds a `PayslipTemplate` and registers it; the payroll engine and
-/// the saved `PayrollResult` stay untouched.
+/// `AttendanceReportTemplate` prints work days and hours only.
+/// `PayslipTemplate` prints earnings, deductions and net pay.
 abstract class PdfReportTemplate {
   const PdfReportTemplate();
 
@@ -87,23 +87,309 @@ class PdfTheme {
       );
 }
 
-/// A4 monthly summary: header, work totals, payroll breakdown, daily rows,
-/// then a signature area. This is the only template needed in phase 1.
-class MonthlySummaryTemplate extends PdfReportTemplate {
-  const MonthlySummaryTemplate();
+/// One item of a summary strip.
+class PdfSummaryItem {
+  const PdfSummaryItem(this.label, this.value);
+
+  final String label;
+  final String value;
+}
+
+/// One earnings or deductions table with its total.
+class PdfAmountSection {
+  const PdfAmountSection({
+    required this.title,
+    required this.lines,
+    required this.totalLabel,
+    required this.totalRial,
+  });
+
+  final String title;
+  final List<PayrollLine> lines;
+  final String totalLabel;
+  final int totalRial;
+}
+
+/// Header content shared by both reports.
+class PdfReportHeaderData {
+  const PdfReportHeaderData({
+    required this.title,
+    required this.personName,
+    required this.jobTitle,
+    required this.company,
+    required this.monthLabel,
+    required this.generatedOn,
+  });
+
+  final String title;
+  final String personName;
+  final String jobTitle;
+  final String company;
+  final String monthLabel;
+  final String generatedOn;
+}
+
+/// Testable content of the attendance (work) report. It has no money fields.
+class AttendanceReportContent {
+  const AttendanceReportContent({
+    required this.header,
+    required this.summary,
+    required this.dailyHeaders,
+    required this.dailyRows,
+    required this.totalsLine,
+  });
+
+  final PdfReportHeaderData header;
+  final List<PdfSummaryItem> summary;
+  final List<String> dailyHeaders;
+  final List<List<String>> dailyRows;
+  final String totalsLine;
+
+  /// Every visible string of this report, used by tests to prove that no
+  /// monetary text is present.
+  Iterable<String> get allTexts sync* {
+    yield header.title;
+    yield header.personName;
+    yield header.jobTitle;
+    yield header.company;
+    yield header.monthLabel;
+    yield header.generatedOn;
+    for (final PdfSummaryItem item in summary) {
+      yield item.label;
+      yield item.value;
+    }
+    yield* dailyHeaders;
+    for (final List<String> row in dailyRows) {
+      yield* row;
+    }
+    yield totalsLine;
+  }
+}
+
+/// Testable content of the payslip.
+class PayslipReportContent {
+  const PayslipReportContent({
+    required this.header,
+    required this.summary,
+    required this.overtimeModeLine,
+    required this.overtimeBasisLine,
+    required this.earnings,
+    required this.deductions,
+    required this.monthEarnings,
+    required this.monthDeductions,
+    required this.netPayRial,
+    required this.identityLine,
+    required this.footerNote,
+  });
+
+  final PdfReportHeaderData header;
+  final List<PdfSummaryItem> summary;
+  final String overtimeModeLine;
+  final String? overtimeBasisLine;
+  final PdfAmountSection earnings;
+  final PdfAmountSection deductions;
+  final PdfAmountSection? monthEarnings;
+  final PdfAmountSection? monthDeductions;
+  final int netPayRial;
+  final String identityLine;
+  final String footerNote;
+}
+
+PdfReportHeaderData _headerData(PdfReportData data, String title) =>
+    PdfReportHeaderData(
+      title: title,
+      personName: data.settings.displayName,
+      jobTitle: data.settings.jobTitle.trim(),
+      company: data.settings.workplace.trim(),
+      monthLabel: data.month.label,
+      generatedOn: formatDateLong(DateTime.now()),
+    );
+
+List<WorkDay> _monthDays(PdfReportData data) {
+  final List<WorkDay> days = data.workDays
+      .where((WorkDay day) => data.month.contains(day.date))
+      .toList(growable: false)
+    ..sort((WorkDay a, WorkDay b) => a.date.compareTo(b.date));
+  return days;
+}
+
+String _missionOrNote(PdfReportData data, WorkDay day) {
+  String? destination;
+  if (day.missionId != null) {
+    for (final Mission mission in data.missions) {
+      if (mission.id == day.missionId) {
+        destination = mission.destination;
+        break;
+      }
+    }
+  }
+  if (destination == null) {
+    for (final Mission mission in data.missions) {
+      if (mission.covers(day.date)) {
+        destination = mission.destination;
+        break;
+      }
+    }
+  }
+  final List<String> parts = <String>[];
+  final String destinationText = (destination ?? '').trim();
+  if (destinationText.isNotEmpty) parts.add(destinationText);
+  final String note = day.note.trim();
+  if (note.isNotEmpty) parts.add(note);
+  return parts.isEmpty ? '-' : parts.join(' • ');
+}
+
+List<PdfSummaryItem> _summaryItems(PayrollResult result) => <PdfSummaryItem>[
+      PdfSummaryItem('روز کارکرد', toPersianDigits(result.workedDays)),
+      PdfSummaryItem('ساعت عادی', formatHours(result.regularHours)),
+      PdfSummaryItem('اضافه‌کاری', formatMinutes(result.overtimeMinutes)),
+      PdfSummaryItem('شب‌کاری', formatHours(result.nightHours)),
+      PdfSummaryItem('ماموریت', '${toPersianDigits(result.missionDays)} روز'),
+    ];
+
+PdfAmountSection? _monthSection(
+  String title,
+  String totalLabel,
+  List<PayrollLine> lines,
+) {
+  if (lines.isEmpty) return null;
+  final int total = lines.fold<int>(
+    0,
+    (int sum, PayrollLine line) => sum + line.amountRial,
+  );
+  return PdfAmountSection(
+    title: title,
+    lines: lines,
+    totalLabel: totalLabel,
+    totalRial: total,
+  );
+}
+
+/// Builds the attendance report content. No monetary value is read or added.
+AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
+  final List<WorkDay> days = _monthDays(data);
+  double regularTotal = 0;
+  int overtimeTotal = 0;
+  double nightTotal = 0;
+  int holidayDays = 0;
+  int leaveDays = 0;
+  final List<List<String>> rows = <List<String>>[];
+  for (final WorkDay day in days) {
+    regularTotal += day.regularHours;
+    overtimeTotal += day.overtimeMinutes;
+    nightTotal += day.nightHours;
+    if (day.isHoliday) holidayDays += 1;
+    if (day.leaveType != null) leaveDays += 1;
+    rows.add(<String>[
+      formatDate(day.date),
+      formatWeekday(day.date),
+      formatHours(day.regularHours),
+      formatMinutesCompact(day.overtimeMinutes),
+      formatHours(day.nightHours),
+      day.isHoliday ? 'بله' : '-',
+      day.leaveType == null ? '-' : leaveTypeLabel(day.leaveType!),
+      _missionOrNote(data, day),
+    ]);
+  }
+  return AttendanceReportContent(
+    header: _headerData(data, 'گزارش کارکرد'),
+    summary: _summaryItems(data.result),
+    dailyHeaders: const <String>[
+      'تاریخ',
+      'روز',
+      'ساعت عادی',
+      'اضافه‌کاری',
+      'شب‌کاری',
+      'تعطیل',
+      'مرخصی',
+      'ماموریت/یادداشت',
+    ],
+    dailyRows: rows,
+    totalsLine: 'جمع: ساعت عادی ${formatHours(regularTotal)} • '
+        'اضافه‌کاری ${formatMinutes(overtimeTotal)} • '
+        'شب‌کاری ${formatHours(nightTotal)} • '
+        'تعطیل ${toPersianDigits(holidayDays)} روز • '
+        'مرخصی ${toPersianDigits(leaveDays)} روز',
+  );
+}
+
+/// Builds the payslip content.
+PayslipReportContent buildPayslipReportContent(PdfReportData data) {
+  final PayrollResult result = data.result;
+  final AppSettings settings = data.settings;
+  final List<String> identityParts = <String>[];
+  if (settings.personnelCode.trim().isNotEmpty) {
+    identityParts.add('کد پرسنلی: ${settings.personnelCode.trim()}');
+  }
+  if (settings.insuranceNumber.trim().isNotEmpty) {
+    identityParts.add('شماره بیمه: ${settings.insuranceNumber.trim()}');
+  }
+  final String note = settings.printNote.trim();
+  final String footerNote = note.isEmpty
+      ? 'قوانین اعمال‌شده: ${result.ruleVersionLabel}'
+      : note;
+  final String? overtimeBasisLine =
+      result.dailyBasisOvertimeMinutes != result.monthlyBasisOvertimeMinutes
+          ? 'اضافه‌کاری بر مبنای روزانه: '
+              '${formatMinutes(result.dailyBasisOvertimeMinutes)} — '
+              'بر مبنای ماهانه: '
+              '${formatMinutes(result.monthlyBasisOvertimeMinutes)} — '
+              'مبنای محاسبه: '
+              '${result.overtimeBasis == 'monthly' ? 'ماهانه' : 'روزانه'}'
+          : null;
+  return PayslipReportContent(
+    header: _headerData(data, 'فیش حقوقی'),
+    summary: _summaryItems(result),
+    overtimeModeLine:
+        'نحوه محاسبه اضافه‌کاری: ${overtimeModeLabel(result.overtimeMode)}',
+    overtimeBasisLine: overtimeBasisLine,
+    earnings: PdfAmountSection(
+      title: 'حقوق و مزایا',
+      lines: result.regularEarningLines,
+      totalLabel: 'جمع حقوق و مزایا',
+      totalRial: result.grossEarningsRial,
+    ),
+    deductions: PdfAmountSection(
+      title: 'کسورات',
+      lines: result.regularDeductionLines,
+      totalLabel: 'جمع کسورات',
+      totalRial: result.totalDeductionsRial,
+    ),
+    monthEarnings: _monthSection(
+      'مزایای ماه',
+      'جمع مزایای ماه',
+      result.monthEarningLines,
+    ),
+    monthDeductions: _monthSection(
+      'کسورات ماه',
+      'جمع کسورات ماه',
+      result.monthDeductionLines,
+    ),
+    netPayRial: result.netPayRial,
+    identityLine: identityParts.join(' • '),
+    footerNote: footerNote,
+  );
+}
+
+/// A4 attendance (work) report: header, summary strip, daily table and
+/// hour/day totals only. It never contains any monetary amount.
+class AttendanceReportTemplate extends PdfReportTemplate {
+  const AttendanceReportTemplate();
 
   @override
-  String get id => 'monthly_summary';
+  String get id => 'attendance_report';
 
   @override
-  String get title => 'خلاصه ماهانه';
+  String get title => 'گزارش کارکرد';
 
   @override
   pw.Document build(PdfReportData data, PdfTheme theme) {
+    final AttendanceReportContent content =
+        buildAttendanceReportContent(data);
     final pw.Document document = pw.Document(
       theme: theme.themeData,
-      title: '${data.settings.displayName} - ${data.month.label}',
-      author: data.settings.displayName,
+      title: '${content.header.title} - ${content.header.monthLabel}',
+      author: content.header.personName,
       creator: 'Time Personeli',
     );
     document.addPage(
@@ -112,72 +398,86 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
         margin: const pw.EdgeInsets.fromLTRB(32, 28, 32, 28),
         textDirection: pw.TextDirection.rtl,
         theme: theme.themeData,
-        header: (pw.Context context) => _header(data, theme),
-        footer: (pw.Context context) => _footer(data, theme, context),
+        header: (pw.Context context) => _header(content.header, theme),
+        footer: (pw.Context context) => _footer(
+          footerNote: 'کارکرد ${content.header.monthLabel}',
+          pageNumber: context.pageNumber,
+          pagesCount: context.pagesCount,
+          theme: theme,
+        ),
         build: (pw.Context context) => <pw.Widget>[
           pw.SizedBox(height: 10),
-          _summaryStrip(data, theme),
-          pw.SizedBox(height: 6),
-          pw.Text(
-            'نحوه محاسبه اضافه‌کاری: '
-            '${overtimeModeLabel(data.result.overtimeMode)}',
-            style: theme.smallStyle,
-          ),
-          if (data.result.dailyBasisOvertimeMinutes !=
-              data.result.monthlyBasisOvertimeMinutes) ...<pw.Widget>[
-            pw.SizedBox(height: 4),
-            pw.Text(
-              'اضافه‌کاری بر مبنای روزانه: '
-              '${formatMinutes(data.result.dailyBasisOvertimeMinutes)} — '
-              'بر مبنای ماهانه: '
-              '${formatMinutes(data.result.monthlyBasisOvertimeMinutes)} — '
-              'مبنای محاسبه: '
-              '${data.result.overtimeBasis == 'monthly' ? 'ماهانه' : 'روزانه'}',
-              style: theme.smallStyle,
-            ),
-          ],
+          _summaryStrip(content.summary, theme),
           pw.SizedBox(height: 14),
           pw.Text('کارکرد ماه', style: theme.sectionStyle),
           pw.SizedBox(height: 6),
-          _dailyTable(data, theme),
-          pw.SizedBox(height: 14),
-          pw.Row(
-            crossAxisAlignment: pw.CrossAxisAlignment.start,
-            children: <pw.Widget>[
-              pw.Expanded(child: _earnings(data, theme)),
-              pw.SizedBox(width: 12),
-              pw.Expanded(child: _deductions(data, theme)),
-            ],
-          ),
-          if (data.result.monthEarningLines.isNotEmpty) ...<pw.Widget>[
-            pw.SizedBox(height: 12),
-            _amountTable(
-              title: 'مزایای ماه',
-              lines: data.result.monthEarningLines
-                  .map((PayrollLine line) => MapEntry<String, String>(
-                      line.label, formatNumber(line.amountRial)))
-                  .toList(growable: false),
-              totalLabel: 'جمع مزایای ماه',
-              totalValue: formatNumber(data.result.monthEarningLines.fold<int>(
-                  0, (int sum, PayrollLine line) => sum + line.amountRial)),
-              theme: theme,
-            ),
+          _dailyTable(content, theme, context),
+          pw.SizedBox(height: 8),
+          pw.Text(content.totalsLine, style: theme.smallStyle),
+        ],
+      ),
+    );
+    return document;
+  }
+}
+
+/// A4 payslip: header, summary strip, earnings and deductions tables, net-pay
+/// box, signatures and a footer with identity details and page number.
+class PayslipTemplate extends PdfReportTemplate {
+  const PayslipTemplate();
+
+  @override
+  String get id => 'payslip';
+
+  @override
+  String get title => 'فیش حقوقی';
+
+  @override
+  pw.Document build(PdfReportData data, PdfTheme theme) {
+    final PayslipReportContent content = buildPayslipReportContent(data);
+    final pw.Document document = pw.Document(
+      theme: theme.themeData,
+      title: '${content.header.title} - ${content.header.monthLabel}',
+      author: content.header.personName,
+      creator: 'Time Personeli',
+    );
+    document.addPage(
+      pw.MultiPage(
+        pageFormat: PdfPageFormat.a4,
+        margin: const pw.EdgeInsets.fromLTRB(32, 28, 32, 28),
+        textDirection: pw.TextDirection.rtl,
+        theme: theme.themeData,
+        header: (pw.Context context) => _header(content.header, theme),
+        footer: (pw.Context context) => _footer(
+          footerNote: content.footerNote,
+          identityLine: content.identityLine,
+          pageNumber: context.pageNumber,
+          pagesCount: context.pagesCount,
+          theme: theme,
+        ),
+        build: (pw.Context context) => <pw.Widget>[
+          pw.SizedBox(height: 10),
+          _summaryStrip(content.summary, theme),
+          pw.SizedBox(height: 6),
+          pw.Text(content.overtimeModeLine, style: theme.smallStyle),
+          if (content.overtimeBasisLine != null) ...<pw.Widget>[
+            pw.SizedBox(height: 4),
+            pw.Text(content.overtimeBasisLine!, style: theme.smallStyle),
           ],
-          if (data.result.monthDeductionLines.isNotEmpty) ...<pw.Widget>[
+          pw.SizedBox(height: 14),
+          _amountTable(content.earnings, theme),
+          pw.SizedBox(height: 12),
+          _amountTable(content.deductions, theme),
+          if (content.monthEarnings != null) ...<pw.Widget>[
             pw.SizedBox(height: 12),
-            _amountTable(
-              title: 'کسورات ماه',
-              lines: data.result.monthDeductionLines
-                  .map((PayrollLine line) => MapEntry<String, String>(
-                      line.label, formatNumber(line.amountRial)))
-                  .toList(growable: false),
-              totalLabel: 'جمع کسورات ماه',
-              totalValue: formatNumber(data.result.customDeductionsRial),
-              theme: theme,
-            ),
+            _amountTable(content.monthEarnings!, theme),
+          ],
+          if (content.monthDeductions != null) ...<pw.Widget>[
+            pw.SizedBox(height: 12),
+            _amountTable(content.monthDeductions!, theme),
           ],
           pw.SizedBox(height: 12),
-          _netBox(data, theme),
+          _netBox(content.netPayRial, theme),
           pw.SizedBox(height: 22),
           _signatures(theme),
         ],
@@ -185,297 +485,246 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
     );
     return document;
   }
+}
 
-  pw.Widget _header(PdfReportData data, PdfTheme theme) {
-    final AppSettings settings = data.settings;
-    return pw.Container(
-      padding: const pw.EdgeInsets.only(bottom: 8),
-      decoration: pw.BoxDecoration(
-        border: pw.Border(
-          bottom: pw.BorderSide(color: theme.primary, width: 1.2),
-        ),
+pw.Widget _header(PdfReportHeaderData header, PdfTheme theme) {
+  return pw.Container(
+    padding: const pw.EdgeInsets.only(bottom: 8),
+    decoration: pw.BoxDecoration(
+      border: pw.Border(
+        bottom: pw.BorderSide(color: theme.primary, width: 1.2),
       ),
-      child: pw.Row(
-        crossAxisAlignment: pw.CrossAxisAlignment.end,
-        children: <pw.Widget>[
-          pw.Expanded(
-            child: pw.Column(
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: <pw.Widget>[
-                pw.Text(settings.displayName, style: theme.titleStyle),
-                pw.SizedBox(height: 2),
-                pw.Text(
-                  <String>[
-                    if (settings.jobTitle.trim().isNotEmpty) settings.jobTitle,
-                    if (settings.workplace.trim().isNotEmpty) settings.workplace,
-                  ].join(' - '),
-                  style: theme.smallStyle,
-                ),
-              ],
-            ),
-          ),
-          pw.Column(
-            crossAxisAlignment: pw.CrossAxisAlignment.end,
+    ),
+    child: pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: <pw.Widget>[
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: <pw.Widget>[
-              pw.Text('فیش کارکرد و حقوق', style: theme.bodyStyle),
-              pw.SizedBox(height: 2),
-              pw.Text(data.month.label, style: theme.sectionStyle),
+              pw.Text(header.personName, style: theme.titleStyle),
               pw.SizedBox(height: 2),
               pw.Text(
-                'تاریخ تهیه: ${formatDateLong(DateTime.now())}',
+                <String>[
+                  if (header.jobTitle.isNotEmpty) header.jobTitle,
+                  if (header.company.isNotEmpty) header.company,
+                ].join(' - '),
                 style: theme.smallStyle,
               ),
             ],
           ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _footer(PdfReportData data, PdfTheme theme, pw.Context context) {
-    final String note = data.settings.printNote.trim();
-    return pw.Container(
-      padding: const pw.EdgeInsets.only(top: 6),
-      decoration: const pw.BoxDecoration(
-        border: pw.Border(
-          top: pw.BorderSide(color: PdfColors.grey400, width: 0.6),
         ),
-      ),
-      child: pw.Row(
-        children: <pw.Widget>[
-          pw.Expanded(
-            child: pw.Text(
-              note.isEmpty ? 'قوانین اعمال‌شده: ${data.result.ruleVersionLabel}'
-                  : note,
+        pw.Column(
+          crossAxisAlignment: pw.CrossAxisAlignment.end,
+          children: <pw.Widget>[
+            pw.Text(header.title, style: theme.bodyStyle),
+            pw.SizedBox(height: 2),
+            pw.Text(header.monthLabel, style: theme.sectionStyle),
+            pw.SizedBox(height: 2),
+            pw.Text(
+              'تاریخ تهیه: ${header.generatedOn}',
               style: theme.smallStyle,
             ),
-          ),
-          pw.Text(
-            'صفحه ${toPersianDigits(context.pageNumber)}'
-            ' از ${toPersianDigits(context.pagesCount)}',
-            style: theme.smallStyle,
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _summaryStrip(PdfReportData data, PdfTheme theme) {
-    final PayrollResult result = data.result;
-    final List<List<String>> items = <List<String>>[
-      <String>['روز کارکرد', toPersianDigits(result.workedDays)],
-      <String>['ساعت عادی', formatHours(result.regularHours)],
-      <String>['اضافه‌کاری', formatMinutes(result.overtimeMinutes)],
-      <String>['شب‌کاری', formatHours(result.nightHours)],
-      <String>['ماموریت', '${toPersianDigits(result.missionDays)} روز'],
-    ];
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 10),
-      decoration: pw.BoxDecoration(
-        color: theme.accent,
-        borderRadius: pw.BorderRadius.circular(6),
-      ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: items
-            .map(
-              (List<String> item) => pw.Column(
-                children: <pw.Widget>[
-                  pw.Text(item[1], style: theme.sectionStyle),
-                  pw.SizedBox(height: 2),
-                  pw.Text(item[0], style: theme.smallStyle),
-                ],
-              ),
-            )
-            .toList(growable: false),
-      ),
-    );
-  }
-
-  pw.Widget _dailyTable(PdfReportData data, PdfTheme theme) {
-    final List<WorkDay> days = data.workDays
-        .where((WorkDay day) => data.month.contains(day.date))
-        .toList(growable: false)
-      ..sort((WorkDay a, WorkDay b) => a.date.compareTo(b.date));
-    if (days.isEmpty) {
-      return pw.Text('برای این ماه کارکردی ثبت نشده است.',
-          style: theme.smallStyle);
-    }
-    return pw.TableHelper.fromTextArray(
-      headers: <String>[
-        'تاریخ',
-        'روز',
-        'عادی',
-        'اضافه‌کاری',
-        'شب‌کاری',
-        'تعطیل',
-        'مرخصی',
-        'ماموریت',
+          ],
+        ),
       ],
-      data: days
-          .map(
-            (WorkDay day) => <String>[
-              formatDate(day.date),
-              formatWeekday(day.date),
-              formatHours(day.regularHours),
-              formatMinutesCompact(day.overtimeMinutes),
-              formatHours(day.nightHours),
-              day.isHoliday ? 'بله' : '-',
-              day.leaveType == null ? '-' : leaveTypeLabel(day.leaveType!),
-              _missionLabel(data.missions, day.date),
+    ),
+  );
+}
+
+pw.Widget _footer({
+  required String footerNote,
+  required int pageNumber,
+  required int pagesCount,
+  required PdfTheme theme,
+  String identityLine = '',
+}) {
+  return pw.Container(
+    padding: const pw.EdgeInsets.only(top: 6),
+    decoration: const pw.BoxDecoration(
+      border: pw.Border(
+        top: pw.BorderSide(color: PdfColors.grey400, width: 0.6),
+      ),
+    ),
+    child: pw.Row(
+      crossAxisAlignment: pw.CrossAxisAlignment.end,
+      children: <pw.Widget>[
+        pw.Expanded(
+          child: pw.Column(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: <pw.Widget>[
+              if (identityLine.isNotEmpty)
+                pw.Text(identityLine, style: theme.smallStyle),
+              pw.Text(footerNote, style: theme.smallStyle),
             ],
+          ),
+        ),
+        pw.Text(
+          'صفحه ${toPersianDigits(pageNumber)}'
+          ' از ${toPersianDigits(pagesCount)}',
+          style: theme.smallStyle,
+        ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _summaryStrip(List<PdfSummaryItem> items, PdfTheme theme) {
+  return pw.Container(
+    padding: const pw.EdgeInsets.symmetric(vertical: 8, horizontal: 10),
+    decoration: pw.BoxDecoration(
+      color: theme.accent,
+      borderRadius: pw.BorderRadius.circular(6),
+    ),
+    child: pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: items
+          .map(
+            (PdfSummaryItem item) => pw.Column(
+              children: <pw.Widget>[
+                pw.Text(item.value, style: theme.sectionStyle),
+                pw.SizedBox(height: 2),
+                pw.Text(item.label, style: theme.smallStyle),
+              ],
+            ),
           )
           .toList(growable: false),
-      headerStyle: pw.TextStyle(font: theme.bold, fontSize: 8.5),
-      cellStyle: pw.TextStyle(font: theme.regular, fontSize: 8),
-      headerDecoration: pw.BoxDecoration(color: theme.accent),
-      cellAlignments: <int, pw.Alignment>{
-        for (int i = 0; i < 8; i++) i: pw.Alignment.center,
-      },
-      border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.4),
-      cellPadding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+    ),
+  );
+}
+
+pw.Widget _dailyTable(
+  AttendanceReportContent content,
+  PdfTheme theme,
+  pw.Context context,
+) {
+  if (content.dailyRows.isEmpty) {
+    return pw.Text(
+      'برای این ماه کارکردی ثبت نشده است.',
+      style: theme.smallStyle,
     );
   }
+  return pw.TableHelper.fromTextArray(
+    context: context,
+    headers: content.dailyHeaders,
+    data: content.dailyRows,
+    headerStyle: pw.TextStyle(font: theme.bold, fontSize: 8.5),
+    cellStyle: pw.TextStyle(font: theme.regular, fontSize: 8),
+    headerDecoration: pw.BoxDecoration(color: theme.accent),
+    headerDirection: pw.TextDirection.rtl,
+    tableDirection: pw.TextDirection.rtl,
+    cellAlignments: <int, pw.Alignment>{
+      for (int i = 0; i < content.dailyHeaders.length; i++)
+        i: pw.Alignment.center,
+    },
+    border: pw.TableBorder.all(color: PdfColors.grey400, width: 0.4),
+    cellPadding: const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 4),
+  );
+}
 
-  String _missionLabel(List<Mission> missions, DateTime date) {
-    for (final Mission mission in missions) {
-      if (mission.covers(date)) return mission.destination;
-    }
-    return '-';
-  }
-
-  pw.Widget _earnings(PdfReportData data, PdfTheme theme) {
-    return _amountTable(
-      title: 'حقوق و مزایا',
-      lines: data.result.regularEarningLines
-          .map((PayrollLine line) =>
-              MapEntry<String, String>(line.label, formatNumber(line.amountRial)))
-          .toList(growable: false),
-      totalLabel: 'جمع حقوق و مزایا',
-      totalValue: formatNumber(data.result.grossEarningsRial),
-      theme: theme,
-    );
-  }
-
-  pw.Widget _deductions(PdfReportData data, PdfTheme theme) {
-    return _amountTable(
-      title: 'کسورات',
-      lines: data.result.regularDeductionLines
-          .map((PayrollLine line) =>
-              MapEntry<String, String>(line.label, formatNumber(line.amountRial)))
-          .toList(growable: false),
-      totalLabel: 'جمع کسورات',
-      totalValue: formatNumber(data.result.totalDeductionsRial),
-      theme: theme,
-    );
-  }
-
-  pw.Widget _amountTable({
-    required String title,
-    required List<MapEntry<String, String>> lines,
-    required String totalLabel,
-    required String totalValue,
-    required PdfTheme theme,
-  }) {
-    return pw.Container(
-      decoration: pw.BoxDecoration(
-        border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
-        borderRadius: pw.BorderRadius.circular(4),
-      ),
-      child: pw.Column(
-        children: <pw.Widget>[
-          pw.Container(
-            width: double.infinity,
-            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
-            decoration: pw.BoxDecoration(color: theme.accent),
-            child: pw.Text(title, style: theme.sectionStyle),
-          ),
-          ...lines.map(
-            (MapEntry<String, String> line) => pw.Container(
-              padding:
-                  const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 8),
-              child: pw.Row(
-                mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-                children: <pw.Widget>[
-                  pw.Text(line.key, style: theme.bodyStyle),
-                  pw.Text(line.value, style: theme.bodyStyle),
-                ],
-              ),
-            ),
-          ),
-          pw.Container(
-            padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
-            decoration: pw.BoxDecoration(
-              border: pw.Border(
-                top: pw.BorderSide(color: PdfColors.grey400, width: 0.5),
-              ),
-            ),
+pw.Widget _amountTable(PdfAmountSection section, PdfTheme theme) {
+  return pw.Container(
+    decoration: pw.BoxDecoration(
+      border: pw.Border.all(color: PdfColors.grey400, width: 0.5),
+      borderRadius: pw.BorderRadius.circular(4),
+    ),
+    child: pw.Column(
+      children: <pw.Widget>[
+        pw.Container(
+          width: double.infinity,
+          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+          decoration: pw.BoxDecoration(color: theme.accent),
+          child: pw.Text(section.title, style: theme.sectionStyle),
+        ),
+        ...section.lines.map(
+          (PayrollLine line) => pw.Container(
+            padding:
+                const pw.EdgeInsets.symmetric(vertical: 3, horizontal: 8),
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: <pw.Widget>[
-                pw.Text(totalLabel,
-                    style: pw.TextStyle(font: theme.bold, fontSize: 10)),
-                pw.Text(totalValue,
-                    style: pw.TextStyle(font: theme.bold, fontSize: 10)),
+                pw.Text(line.label, style: theme.bodyStyle),
+                pw.Text(formatNumber(line.amountRial), style: theme.bodyStyle),
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _netBox(PdfReportData data, PdfTheme theme) {
-    return pw.Container(
-      padding: const pw.EdgeInsets.symmetric(vertical: 9, horizontal: 12),
-      decoration: pw.BoxDecoration(
-        color: theme.primary,
-        borderRadius: pw.BorderRadius.circular(6),
-      ),
-      child: pw.Row(
-        mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-        children: <pw.Widget>[
-          pw.Text(
-            'خالص پرداختی',
-            style: pw.TextStyle(
-              font: theme.bold,
-              fontSize: 12,
-              color: PdfColors.white,
+        ),
+        pw.Container(
+          padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
+          decoration: pw.BoxDecoration(
+            border: pw.Border(
+              top: pw.BorderSide(color: PdfColors.grey400, width: 0.5),
             ),
           ),
-          pw.Text(
-            '${formatNumber(data.result.netPayRial)} ریال',
-            style: pw.TextStyle(
-              font: theme.bold,
-              fontSize: 13,
-              color: PdfColors.white,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  pw.Widget _signatures(PdfTheme theme) {
-    pw.Widget box(String title) => pw.Expanded(
-          child: pw.Column(
+          child: pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: <pw.Widget>[
-              pw.Text(title, style: theme.smallStyle),
-              pw.SizedBox(height: 34),
-              pw.Container(
-                width: double.infinity,
-                height: 0.6,
-                color: PdfColors.grey400,
+              pw.Text(
+                section.totalLabel,
+                style: pw.TextStyle(font: theme.bold, fontSize: 10),
+              ),
+              pw.Text(
+                formatNumber(section.totalRial),
+                style: pw.TextStyle(font: theme.bold, fontSize: 10),
               ),
             ],
           ),
-        );
-    return pw.Row(
-      children: <pw.Widget>[
-        box('امضای کارمند'),
-        pw.SizedBox(width: 24),
-        box('مهر و امضای کارفرما'),
+        ),
       ],
-    );
-  }
+    ),
+  );
+}
+
+pw.Widget _netBox(int netPayRial, PdfTheme theme) {
+  return pw.Container(
+    padding: const pw.EdgeInsets.symmetric(vertical: 9, horizontal: 12),
+    decoration: pw.BoxDecoration(
+      color: theme.primary,
+      borderRadius: pw.BorderRadius.circular(6),
+    ),
+    child: pw.Row(
+      mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+      children: <pw.Widget>[
+        pw.Text(
+          'خالص پرداختی',
+          style: pw.TextStyle(
+            font: theme.bold,
+            fontSize: 12,
+            color: PdfColors.white,
+          ),
+        ),
+        pw.Text(
+          '${formatNumber(netPayRial)} ریال',
+          style: pw.TextStyle(
+            font: theme.bold,
+            fontSize: 13,
+            color: PdfColors.white,
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+pw.Widget _signatures(PdfTheme theme) {
+  pw.Widget box(String title) => pw.Expanded(
+        child: pw.Column(
+          children: <pw.Widget>[
+            pw.Text(title, style: theme.smallStyle),
+            pw.SizedBox(height: 34),
+            pw.Container(
+              width: double.infinity,
+              height: 0.6,
+              color: PdfColors.grey400,
+            ),
+          ],
+        ),
+      );
+  return pw.Row(
+    children: <pw.Widget>[
+      box('امضای کارمند'),
+      pw.SizedBox(width: 24),
+      box('مهر و امضای کارفرما'),
+    ],
+  );
 }

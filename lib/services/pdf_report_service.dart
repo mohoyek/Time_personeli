@@ -8,21 +8,23 @@ import 'pdf_templates.dart';
 
 /// Loads the embedded Vazirmatn font and renders a template.
 ///
-/// Templates are looked up by id, so adding a payslip template in phase 2 is
-/// a one-line registration here.
+/// Templates are looked up by id, so a new report type is a one-line
+/// registration here.
 class PdfReportService {
   const PdfReportService();
 
-  static const String summaryTemplateId = 'monthly_summary';
+  static const String attendanceTemplateId = 'attendance_report';
+  static const String payslipTemplateId = 'payslip';
 
-  /// All available templates. Phase 2 registers `payslip` here.
+  /// All available templates.
   static final Map<String, PdfReportTemplate> templates =
       <String, PdfReportTemplate>{
-    summaryTemplateId: const MonthlySummaryTemplate(),
+    attendanceTemplateId: const AttendanceReportTemplate(),
+    payslipTemplateId: const PayslipTemplate(),
   };
 
   PdfReportTemplate template(String id) =>
-      templates[id] ?? const MonthlySummaryTemplate();
+      templates[id] ?? const PayslipTemplate();
 
   Future<Uint8List> render(PdfReportTemplate template, PdfReportData data) async {
     final pw.Font regular = await _font('assets/fonts/Vazirmatn-Regular.ttf');
@@ -37,8 +39,15 @@ class PdfReportService {
     return document.save();
   }
 
+  Future<Uint8List> renderAttendanceReport(PdfReportData data) =>
+      render(template(attendanceTemplateId), data);
+
+  Future<Uint8List> renderPayslip(PdfReportData data) =>
+      render(template(payslipTemplateId), data);
+
+  /// Kept for callers from the single-report version; renders the payslip.
   Future<Uint8List> renderMonthlySummary(PdfReportData data) =>
-      render(template(summaryTemplateId), data);
+      renderPayslip(data);
 
   Future<pw.Font> _font(String asset) async {
     final ByteData bytes = await rootBundle.load(asset);
