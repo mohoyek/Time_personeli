@@ -13,9 +13,9 @@ import '../../services/attendance_service.dart';
 import '../theme.dart';
 import 'number_input_formatter.dart';
 
-/// Opens the fast daily entry sheet.
+/// Opens the daily entry bottom sheet.
 ///
-/// Two taps are enough for a normal day: tap the day, tap a preset.
+/// All values are typed in the input fields; there are no preset chips.
 Future<void> showDayEntrySheet(BuildContext context, DateTime date) {
   return showModalBottomSheet<void>(
     context: context,
@@ -172,28 +172,6 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     await _persist(day);
   }
 
-  Future<void> _applyPreset({
-    double regular = 0,
-    int overtimeMinutes = 0,
-    double night = 0,
-    bool holiday = false,
-    LeaveType? leave,
-  }) async {
-    await _persist(
-      WorkDay(
-        date: widget.date,
-        regularHours: regular,
-        overtimeMinutes: overtimeMinutes,
-        nightHours: night,
-        isHoliday: holiday,
-        leaveType: leave,
-        missionId: _missionId,
-        note: _note.text.trim(),
-        updatedAt: DateTime.now(),
-      ),
-    );
-  }
-
   Future<void> _delete({bool confirm = true}) async {
     if (confirm) {
       final bool? ok = await showDialog<bool>(
@@ -294,25 +272,6 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                     _attendanceBlock(palette, settings, attendance),
                     const SizedBox(height: 14),
                   ],
-                  if (!attendanceMode)
-                    Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: <Widget>[
-                      _preset(context, '۸ ساعت',
-                          () => _applyPreset(regular: 8)),
-                      _preset(context, '۸ + ۲',
-                          () => _applyPreset(regular: 8, overtimeMinutes: 120)),
-                      _preset(context, '۱۰ ساعت',
-                          () => _applyPreset(regular: 8, overtimeMinutes: 120)),
-                      _preset(context, 'شب‌کاری',
-                          () => _applyPreset(regular: 8, night: 4)),
-                      _preset(context, 'تعطیل',
-                          () => _applyPreset(regular: 8, holiday: true)),
-                      _preset(context, 'مرخصی',
-                          () => _applyPreset(leave: LeaveType.paid)),
-                    ],
-                  ),
                   if (showHours) ...<Widget>[
                     const SizedBox(height: 16),
                     Row(
@@ -415,19 +374,6 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                   ),
                 ],
               ),
-      ),
-    );
-  }
-
-  Widget _preset(BuildContext context, String label, VoidCallback onTap) {
-    final AppPalette palette = context.palette;
-    return ActionChip(
-      label: Text(label),
-      onPressed: _saving ? null : onTap,
-      backgroundColor: palette.primarySoft,
-      labelStyle: TextStyle(
-        color: palette.primary,
-        fontWeight: FontWeight.w600,
       ),
     );
   }
