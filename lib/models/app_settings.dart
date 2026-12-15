@@ -26,6 +26,8 @@ class AppSettings {
     this.monthlyRequiredMinutes = defaultMonthlyRequiredMinutes,
     this.defaultBreakMinutes = 0,
     this.overtimeBasis = OvertimeBasis.daily,
+    this.overtimeMode = OvertimeMode.law,
+    this.fixedOvertimeHourlyRate = 0,
   });
 
   /// 8 hours.
@@ -61,6 +63,14 @@ class AppSettings {
   final int defaultBreakMinutes;
   final OvertimeBasis overtimeBasis;
 
+  // Overtime pricing
+
+  /// `law` keeps the rule-based formula; `fixedHourly` pays a fixed rate.
+  final OvertimeMode overtimeMode;
+
+  /// Rial per overtime hour, used when [overtimeMode] is `fixedHourly`.
+  final int fixedOvertimeHourlyRate;
+
   String get displayName => fullName.trim().isEmpty ? 'نام کاربر' : fullName;
 
   bool get usesAttendance => workEntryMode == WorkEntryMode.attendance;
@@ -84,6 +94,8 @@ class AppSettings {
     int? monthlyRequiredMinutes,
     int? defaultBreakMinutes,
     OvertimeBasis? overtimeBasis,
+    OvertimeMode? overtimeMode,
+    int? fixedOvertimeHourlyRate,
   }) =>
       AppSettings(
         fullName: fullName ?? this.fullName,
@@ -107,6 +119,9 @@ class AppSettings {
             monthlyRequiredMinutes ?? this.monthlyRequiredMinutes,
         defaultBreakMinutes: defaultBreakMinutes ?? this.defaultBreakMinutes,
         overtimeBasis: overtimeBasis ?? this.overtimeBasis,
+        overtimeMode: overtimeMode ?? this.overtimeMode,
+        fixedOvertimeHourlyRate:
+            fixedOvertimeHourlyRate ?? this.fixedOvertimeHourlyRate,
       );
 
   Map<String, String> toKeyValue() => <String, String>{
@@ -128,6 +143,8 @@ class AppSettings {
         'monthly_required_minutes': monthlyRequiredMinutes.toString(),
         'default_break_minutes': defaultBreakMinutes.toString(),
         'overtime_basis': overtimeBasis.name,
+        'overtime_mode': overtimeMode.value,
+        'fixed_overtime_hourly_rate': fixedOvertimeHourlyRate.toString(),
       };
 
   factory AppSettings.fromKeyValue(Map<String, String> map) => AppSettings(
@@ -155,6 +172,9 @@ class AppSettings {
         ),
         defaultBreakMinutes: _parseInt(map['default_break_minutes'], 0),
         overtimeBasis: _parseOvertimeBasis(map['overtime_basis']),
+        overtimeMode: OvertimeMode.fromValue(map['overtime_mode']),
+        fixedOvertimeHourlyRate:
+            _parseInt(map['fixed_overtime_hourly_rate'], 0),
       );
 
   static int _parseInt(String? value, int fallback) {
@@ -202,6 +222,8 @@ class AppSettings {
         'monthlyRequiredMinutes': monthlyRequiredMinutes,
         'defaultBreakMinutes': defaultBreakMinutes,
         'overtimeBasis': overtimeBasis.name,
+        'overtimeMode': overtimeMode.value,
+        'fixedOvertimeHourlyRate': fixedOvertimeHourlyRate,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -226,6 +248,9 @@ class AppSettings {
                 defaultMonthlyRequiredMinutes,
         defaultBreakMinutes: (json['defaultBreakMinutes'] as num?)?.toInt() ?? 0,
         overtimeBasis: _parseOvertimeBasis(json['overtimeBasis'] as String?),
+        overtimeMode: OvertimeMode.fromValue(json['overtimeMode'] as String?),
+        fixedOvertimeHourlyRate:
+            (json['fixedOvertimeHourlyRate'] as num?)?.toInt() ?? 0,
       );
 
   String encode() => jsonEncode(toJson());

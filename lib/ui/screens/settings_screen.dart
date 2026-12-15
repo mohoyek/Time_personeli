@@ -30,12 +30,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _dailyRequired = TextEditingController();
   final TextEditingController _monthlyRequired = TextEditingController();
   final TextEditingController _breakMinutes = TextEditingController();
+  final TextEditingController _fixedOvertimeRate = TextEditingController();
 
   bool _loading = true;
   bool _saving = false;
   AppThemeMode _themeMode = AppThemeMode.system;
   WorkEntryMode _entryMode = WorkEntryMode.manual;
   OvertimeBasis _overtimeBasis = OvertimeBasis.daily;
+  OvertimeMode _overtimeMode = OvertimeMode.law;
 
   @override
   void initState() {
@@ -58,9 +60,12 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _dailyRequired.text = formatNumber(settings.dailyRequiredMinutes);
       _monthlyRequired.text = formatNumber(settings.monthlyRequiredMinutes);
       _breakMinutes.text = formatNumber(settings.defaultBreakMinutes);
+      _fixedOvertimeRate.text =
+          formatNumber(settings.fixedOvertimeHourlyRate);
       _themeMode = settings.themeMode;
       _entryMode = settings.workEntryMode;
       _overtimeBasis = settings.overtimeBasis;
+      _overtimeMode = settings.overtimeMode;
       _loading = false;
     });
   }
@@ -77,6 +82,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _dailyRequired.dispose();
     _monthlyRequired.dispose();
     _breakMinutes.dispose();
+    _fixedOvertimeRate.dispose();
     super.dispose();
   }
 
@@ -104,6 +110,9 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             defaultBreakMinutes:
                 parseInteger(_breakMinutes.text).clamp(0, 1440),
             overtimeBasis: _overtimeBasis,
+            overtimeMode: _overtimeMode,
+            fixedOvertimeHourlyRate:
+                parseInteger(_fixedOvertimeRate.text).clamp(0, 1000000000),
           ),
         );
     if (!mounted) return;
@@ -289,6 +298,76 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             _breakMinutes,
                             'استراحت پیش‌فرض هر روز (دقیقه)',
                             hint: 'اگر برای یک روز چیز دیگری وارد نشود',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const _SectionTitle('نحوه محاسبه اضافه‌کاری'),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          RadioGroup<OvertimeMode>(
+                            groupValue: _overtimeMode,
+                            onChanged: (OvertimeMode? value) {
+                              if (value == null) return;
+                              setState(() => _overtimeMode = value);
+                            },
+                            child: const Column(
+                              children: <Widget>[
+                                RadioListTile<OvertimeMode>(
+                                  value: OvertimeMode.law,
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text('قانون کار',
+                                      style: TextStyle(fontSize: 12.5)),
+                                  subtitle: Text(
+                                    'ساعت اضافه‌کاری × نرخ ساعتی × ضریب قوانین',
+                                    style: TextStyle(fontSize: 10.5),
+                                  ),
+                                ),
+                                RadioListTile<OvertimeMode>(
+                                  value: OvertimeMode.fixedHourly,
+                                  dense: true,
+                                  contentPadding: EdgeInsets.zero,
+                                  title: Text('ثابت ساعتی',
+                                      style: TextStyle(fontSize: 12.5)),
+                                  subtitle: Text(
+                                    'ساعت اضافه‌کاری × نرخ ثابت هر ساعت',
+                                    style: TextStyle(fontSize: 10.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (_overtimeMode == OvertimeMode.fixedHourly) ...<Widget>[
+                            const SizedBox(height: 8),
+                            TextField(
+                              controller: _fixedOvertimeRate,
+                              keyboardType: TextInputType.number,
+                              inputFormatters: const <TextInputFormatter>[
+                                ThousandsInputFormatter(),
+                              ],
+                              decoration: const InputDecoration(
+                                labelText: 'نرخ ثابت هر ساعت اضافه‌کاری',
+                                suffixText: 'ریال',
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            'این انتخاب با ذخیره ماه در محاسبه ثبت می‌شود؛ '
+                            'ماه‌های ذخیره‌شده قبلی عوض نمی‌شوند.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.7,
+                              color: palette.textMuted,
+                            ),
                           ),
                         ],
                       ),

@@ -242,6 +242,98 @@ void main() {
     expect(result.overtimeMinutes, 140);
     // 140 minutes = 7/3 hours * 500,000 * 1.4.
     expect(result.overtimePayRial, ((140 / 60) * 500000 * 1.4).round());
+    expect(result.overtimeMode, 'law');
+    expect(result.fixedOvertimeHourlyRateRial, 0);
+  });
+
+  test('law overtime mode keeps the rule-based formula', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 140)],
+      missions: const <Mission>[],
+      overtimeMode: 'law',
+      fixedOvertimeHourlyRate: 100000,
+    );
+
+    // The fixed rate is ignored in law mode.
+    expect(result.overtimePayRial, ((140 / 60) * 500000 * 1.4).round());
+    expect(result.overtimeMode, 'law');
+  });
+
+  test('fixed hourly mode pays a fixed rate per overtime hour', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 140)],
+      missions: const <Mission>[],
+      overtimeMode: 'fixed_hourly',
+      fixedOvertimeHourlyRate: 100000,
+    );
+
+    // 140 minutes = 2.3333 h at 100,000 rial per hour = 233,333.33 rial.
+    expect(result.overtimePayRial, 233333);
+    expect(result.overtimeMode, 'fixed_hourly');
+    expect(result.fixedOvertimeHourlyRateRial, 100000);
+  });
+
+  test('fixed hourly mode with zero overtime pays nothing', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      overtimeMode: 'fixed_hourly',
+      fixedOvertimeHourlyRate: 100000,
+    );
+
+    expect(result.overtimeMinutes, 0);
+    expect(result.overtimePayRial, 0);
+  });
+
+  test('snapshot keeps the overtime mode and rate after settings change', () {
+    final PayrollResult first = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 140)],
+      missions: const <Mission>[],
+      overtimeMode: 'fixed_hourly',
+      fixedOvertimeHourlyRate: 100000,
+      computedAt: DateTime(2025, 1, 1),
+    );
+    final MonthlyCalc saved = MonthlyCalc(
+      monthKey: month.key,
+      monthStart: month.firstDay,
+      lawVersionId: 1,
+      lawVersionLabel: 'test',
+      parameters: baseParameters(),
+      result: first,
+      computedAt: first.computedAt,
+    );
+
+    final MonthlyCalc restored = MonthlyCalc.fromDbMap(saved.toDbMap());
+    expect(restored.result.overtimeMode, 'fixed_hourly');
+    expect(restored.result.fixedOvertimeHourlyRateRial, 100000);
+    expect(restored.result.overtimePayRial, 233333);
+  });
+
+  test('a snapshot without overtime mode defaults to law', () {
+    final Map<String, dynamic> oldJson = <String, dynamic>{
+      'monthKey': month.key,
+      'overtimeMinutes': 140,
+      'overtimePayRial': 123456,
+      'netPayRial': 1000000,
+    };
+    final PayrollResult parsed = PayrollResult.fromJson(oldJson);
+    expect(parsed.overtimeMode, 'law');
+    expect(parsed.fixedOvertimeHourlyRateRial, 0);
+    // Stored numbers are kept exactly.
+    expect(parsed.overtimePayRial, 123456);
+    expect(parsed.netPayRial, 1000000);
   });
 
   test('a snapshot saved before the minutes change still parses', () {

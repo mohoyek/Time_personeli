@@ -10,6 +10,35 @@ enum WorkEntryMode { manual, attendance }
 /// Which overtime rule the payroll uses.
 enum OvertimeBasis { daily, monthly }
 
+/// How overtime pay is calculated.
+///
+/// * [law]: the rule version sets the price — hours × hourly rate × multiplier.
+/// * [fixedHourly]: a fixed rial amount per overtime hour, independent of the
+///   base salary.
+///
+/// [value] is stored in the settings table and in the monthly snapshot, so a
+/// saved month keeps the mode it was calculated with.
+enum OvertimeMode {
+  law('law', 'قانون کار'),
+  fixedHourly('fixed_hourly', 'ثابت ساعتی');
+
+  const OvertimeMode(this.value, this.label);
+
+  final String value;
+  final String label;
+
+  static OvertimeMode fromValue(String? value) {
+    for (final OvertimeMode mode in OvertimeMode.values) {
+      if (mode.value == value) return mode;
+    }
+    return OvertimeMode.law;
+  }
+}
+
+/// Persian label of a stored overtime mode value (for example in a snapshot).
+String overtimeModeLabel(String? value) =>
+    OvertimeMode.fromValue(value).label;
+
 /// One day of clock-in / clock-out times.
 class AttendanceDay {
   const AttendanceDay({

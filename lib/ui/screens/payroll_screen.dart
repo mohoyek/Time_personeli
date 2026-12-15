@@ -6,6 +6,7 @@ import '../../models/jalali_month.dart';
 import '../../models/monthly_calc.dart';
 import '../../models/payroll_result.dart';
 import '../../providers/app_providers.dart';
+import '../../services/attendance_service.dart';
 import '../theme.dart';
 import '../widgets/month_selector.dart';
 import '../widgets/page_body.dart';
@@ -304,6 +305,12 @@ class PayrollScreen extends ConsumerWidget {
                 item('مبنای ماهانه', result.monthlyBasisOvertimeMinutes,
                     monthly),
               ],
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'نحوه محاسبه اضافه‌کاری: '
+              '${overtimeModeLabel(result.overtimeMode)}',
+              style: TextStyle(fontSize: 11, color: palette.textSecondary),
             ),
           ],
         ),

@@ -155,6 +155,10 @@ class ExcelExportService {
       'مبنای اضافه‌کاری در این محاسبه',
       result?.overtimeBasis == 'monthly' ? 'ماهانه' : 'روزانه',
     );
+    text(
+      'نحوه محاسبه اضافه‌کاری',
+      overtimeModeLabel(result?.overtimeMode),
+    );
     number('ساعت شب‌کاری', result?.nightHours ?? nightTotal);
     number('روزهای ماموریت', (result?.missionDays ?? 0).toDouble());
     number('روزهای مرخصی با حقوق',

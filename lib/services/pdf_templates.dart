@@ -9,6 +9,7 @@ import '../models/mission.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import '../core/labels.dart';
+import 'attendance_service.dart';
 
 /// Everything a PDF template may show. Passing the saved snapshot here (not a
 /// fresh calculation) is what makes reprints identical.
@@ -116,6 +117,12 @@ class MonthlySummaryTemplate extends PdfReportTemplate {
         build: (pw.Context context) => <pw.Widget>[
           pw.SizedBox(height: 10),
           _summaryStrip(data, theme),
+          pw.SizedBox(height: 6),
+          pw.Text(
+            'نحوه محاسبه اضافه‌کاری: '
+            '${overtimeModeLabel(data.result.overtimeMode)}',
+            style: theme.smallStyle,
+          ),
           if (data.result.dailyBasisOvertimeMinutes !=
               data.result.monthlyBasisOvertimeMinutes) ...<pw.Widget>[
             pw.SizedBox(height: 4),

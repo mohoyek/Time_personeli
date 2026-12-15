@@ -4,6 +4,7 @@ import '../models/law_parameters.dart';
 import '../models/mission.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
+import 'attendance_service.dart';
 
 /// Pure payroll engine.
 ///
@@ -42,6 +43,11 @@ class PayrollService {
     int? dailyBasisOvertimeMinutes,
     int? monthlyBasisOvertimeMinutes,
     String overtimeBasis = 'daily',
+
+    /// Overtime pricing: 'law' (rule-based) or 'fixed_hourly' (fixed rate).
+    /// A saved month passes the values stored in its snapshot.
+    String overtimeMode = 'law',
+    int fixedOvertimeHourlyRate = 0,
   }) {
     final List<WorkDay> days = workDays
         .where((WorkDay d) => month.contains(d.date))
@@ -112,8 +118,12 @@ class PayrollService {
             .round();
     final int effectiveOvertimeMinutes = overtimeMinutes ?? dayOvertimeMinutes;
     final double overtimeHours = effectiveOvertimeMinutes / 60;
-    final int overtimePay =
-        (overtimeHours * hourlyRate * parameters.overtimeMultiplier).round();
+    final int overtimePay = _computeOvertimePay(
+      effectiveOvertimeMinutes,
+      parameters,
+      overtimeMode,
+      fixedOvertimeHourlyRate,
+    );
     final int nightShiftPay =
         (nightHours * hourlyRate * parameters.nightShiftExtraRate).round();
     final int holidayPay =
@@ -171,6 +181,10 @@ class PayrollService {
       monthlyBasisOvertimeMinutes:
           monthlyBasisOvertimeMinutes ?? effectiveOvertimeMinutes,
       overtimeBasis: overtimeBasis,
+      overtimeMode: overtimeMode == OvertimeMode.fixedHourly.value
+          ? OvertimeMode.fixedHourly.value
+          : OvertimeMode.law.value,
+      fixedOvertimeHourlyRateRial: fixedOvertimeHourlyRate,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),
@@ -195,6 +209,32 @@ class PayrollService {
       otherDeductionsRial: 0,
       netPayRial: netPay,
     );
+  }
+
+  /// Overtime pay in rial.
+  ///
+  /// * `law`: hours × hourly rate × overtime multiplier (unchanged).
+  /// * `fixed_hourly`: hours × [fixedOvertimeHourlyRateRial], independent of
+  ///   the base salary.
+  ///
+  /// The mode and the rate come from the month's snapshot, never from the
+  /// current settings.
+  int _computeOvertimePay(
+    int minutes,
+    LawParameters rules,
+    String overtimeMode,
+    int fixedOvertimeHourlyRateRial,
+  ) {
+    final double hours = minutes / 60;
+    if (overtimeMode == OvertimeMode.fixedHourly.value) {
+      return (hours * fixedOvertimeHourlyRateRial).round();
+    }
+    final int divisor = rules.dailyDivisor > 0 ? rules.dailyDivisor : 30;
+    final double standardHours =
+        rules.standardDailyHours > 0 ? rules.standardDailyHours : 7.33;
+    final double hourlyRate =
+        (rules.baseMonthlySalaryRial / divisor) / standardHours;
+    return (hours * hourlyRate * rules.overtimeMultiplier).round();
   }
 
   bool _isOnMission(WorkDay day, List<Mission> missions) {

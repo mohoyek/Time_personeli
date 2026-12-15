@@ -72,6 +72,8 @@ class MonthPayrollService {
       dailyBasisOvertimeMinutes: month.breakdown.dailyBasisMinutes,
       monthlyBasisOvertimeMinutes: month.breakdown.monthlyBasisMinutes,
       overtimeBasis: settings.overtimeBasis.name,
+      overtimeMode: settings.overtimeMode.value,
+      fixedOvertimeHourlyRate: settings.fixedOvertimeHourlyRate,
     );
   }
 
