@@ -236,4 +236,111 @@ void main() {
     expect(stored.result.adjustments, hasLength(2));
     expect(stored.result.netPayRial, second.result.netPayRial);
   });
+
+  test('full month snapshot keeps every new feature after changes', () async {
+    await repository.insertLawVersion(
+      LawVersion(
+        label: 'قانون کامل',
+        effectiveFrom: DateTime(2025, 3, 21),
+        parameters: LawParameters.initial().copyWith(
+          baseMonthlySalaryRial: 120000000,
+          housingAllowanceRial: 0,
+          foodAllowanceRial: 0,
+          standardDailyHours: 8,
+          taxExemptionMonthlyRial: 0,
+          marriageAllowanceRial: 10000000,
+          marriageAllowanceInsurable: true,
+          marriageAllowanceTaxable: true,
+          fixedBenefit1Name: 'حق مسکن',
+          fixedBenefit1AmountRial: 15000000,
+          fixedBenefit1Insurable: true,
+          fixedBenefit1Taxable: true,
+          fixedBenefit2Name: 'بن کارگری',
+          fixedBenefit2AmountRial: 10000000,
+          fixedBenefit2Insurable: false,
+          fixedBenefit2Taxable: true,
+        ),
+        createdAt: DateTime(2025, 3, 21),
+      ),
+    );
+    await repository.saveSettings(
+      const AppSettings(
+        overtimeMode: OvertimeMode.fixedHourly,
+        fixedOvertimeHourlyRate: 100000,
+        isMarried: true,
+      ),
+    );
+    await saveDay(1, overtimeMinutes: 140);
+    await repository.insertMonthlyAdjustment(
+      newAdjustment(name: 'پاداش', amountRial: 5000000),
+    );
+    await repository.insertMonthlyAdjustment(
+      newAdjustment(
+        kind: AdjustmentKind.deduction,
+        name: 'وام',
+        amountRial: 2000000,
+        insurable: false,
+        taxable: false,
+      ),
+    );
+
+    final MonthlyCalc saved = await service.calculateAndSave(month);
+    expect(saved.result.overtimeMode, 'fixed_hourly');
+    expect(saved.result.overtimePayRial, 233333);
+    expect(saved.result.isMarried, isTrue);
+    expect(saved.result.marriageAllowanceRial, 10000000);
+    expect(saved.result.fixedBenefits, hasLength(2));
+    expect(saved.result.adjustments, hasLength(2));
+    expect(saved.result.customDeductionsRial, 2000000);
+    // 120,000,000 + overtime 233,333 + marriage 10,000,000
+    // + fixed 15,000,000 + fixed 10,000,000 + custom 5,000,000.
+    expect(saved.result.grossEarningsRial, 160233333);
+    // Fixed benefit 2 is not insurable: 120,000,000 + 233,333 + 10,000,000
+    // + 15,000,000 + 5,000,000.
+    expect(saved.result.insuranceBaseRial, 150233333);
+    final int expectedInsurance = (150233333 * 0.07).round();
+    expect(saved.result.insuranceEmployeeRial, expectedInsurance);
+    expect(saved.result.taxableIncomeRial, 160233333 - expectedInsurance);
+    expect(
+      saved.result.netPayRial,
+      160233333 - expectedInsurance - saved.result.taxRial - 2000000,
+    );
+
+    // Change the mode, add a new rule version and delete both adjustments.
+    await repository.saveSettings(
+      const AppSettings(overtimeMode: OvertimeMode.law),
+    );
+    await repository.insertLawVersion(
+      LawVersion(
+        label: 'قانون تازه',
+        effectiveFrom: DateTime(2025, 3, 21),
+        parameters: LawParameters.initial().copyWith(
+          baseMonthlySalaryRial: 240000000,
+          housingAllowanceRial: 0,
+          foodAllowanceRial: 0,
+        ),
+        createdAt: DateTime(2025, 3, 22),
+      ),
+    );
+    for (final MonthlyAdjustment entry
+        in await repository.monthlyAdjustments(month.key)) {
+      await repository.deleteMonthlyAdjustment(entry.id!);
+    }
+
+    // The saved snapshot still has its own rules, mode, benefits and entries.
+    final MonthlyCalc? stored = await service.saved(month);
+    expect(stored, isNotNull);
+    expect(stored!.lawVersionLabel, 'قانون کامل');
+    expect(stored.parameters.baseMonthlySalaryRial, 120000000);
+    expect(stored.parameters.marriageAllowanceRial, 10000000);
+    expect(stored.parameters.fixedBenefit1AmountRial, 15000000);
+    expect(stored.result.overtimeMode, 'fixed_hourly');
+    expect(stored.result.overtimePayRial, 233333);
+    expect(stored.result.isMarried, isTrue);
+    expect(stored.result.marriageAllowanceRial, 10000000);
+    expect(stored.result.fixedBenefits, hasLength(2));
+    expect(stored.result.adjustments, hasLength(2));
+    expect(stored.result.grossEarningsRial, 160233333);
+    expect(stored.result.netPayRial, saved.result.netPayRial);
+  });
 }
