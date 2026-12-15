@@ -22,12 +22,14 @@ void main() {
     );
     expect(shapePdfText('اضافه‌کاری'), isNot(contains('\u200C')));
 
+    // شب‌کاری has a ZWNJ after beh: beh takes its final form and keheh
+    // starts a new group with its initial form.
     expect(
       shapePdfText('شب‌کاری'),
       codes(<int>[
         0xFEB7, // ش initial
-        0xFE92, // ب medial
-        0xFB91, // ک medial
+        0xFE90, // ب final (before ZWNJ)
+        0xFB90, // ک initial (after ZWNJ)
         0xFE8E, // ا final
         0xFEAD, // ر isolated
         0xFBFC, // ی isolated
