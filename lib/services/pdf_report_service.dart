@@ -45,10 +45,6 @@ class PdfReportService {
   Future<Uint8List> renderPayslip(PdfReportData data) =>
       render(template(payslipTemplateId), data);
 
-  /// Kept for callers from the single-report version; renders the payslip.
-  Future<Uint8List> renderMonthlySummary(PdfReportData data) =>
-      renderPayslip(data);
-
   Future<pw.Font> _font(String asset) async {
     final ByteData bytes = await rootBundle.load(asset);
     return pw.Font.ttf(bytes);

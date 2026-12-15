@@ -16,7 +16,9 @@ import '../widgets/month_selector.dart';
 import '../widgets/page_body.dart';
 import 'pdf_preview_screen.dart';
 
-/// Monthly Excel export and PDF preview / print.
+enum _ReportKind { attendance, payslip }
+
+/// Monthly Excel export and the two PDF reports: work report and payslip.
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
 
@@ -57,31 +59,26 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            _actionTile(
-              icon: Icons.picture_as_pdf_outlined,
-              title: 'پیش‌نمایش و چاپ PDF',
-              subtitle: 'قالب A4 با فونت وزیرمتن و تاریخ شمسی',
-              onTap: _busy ? null : () => _previewPdf(month),
+            _reportCard(
+              month: month,
+              kind: _ReportKind.attendance,
+              title: 'گزارش کارکرد',
+              subtitle: 'روزها، ساعات و جمع کارکرد؛ بدون هیچ مبلغی',
+              printLabel: 'چاپ گزارش کارکرد',
             ),
             const SizedBox(height: 10),
-            _actionTile(
-              icon: Icons.print_outlined,
-              title: 'چاپ مستقیم',
-              subtitle: 'باز شدن پنجره چاپ سیستم',
-              onTap: _busy ? null : () => _printPdf(month),
-            ),
-            const SizedBox(height: 10),
-            _actionTile(
-              icon: Icons.ios_share_outlined,
-              title: 'اشتراک یا ذخیره PDF',
-              subtitle: 'ارسال به برنامه دیگر یا ذخیره فایل',
-              onTap: _busy ? null : () => _sharePdf(month),
+            _reportCard(
+              month: month,
+              kind: _ReportKind.payslip,
+              title: 'فیش حقوقی',
+              subtitle: 'حقوق و مزایا، کسورات، خالص پرداختی و امضا',
+              printLabel: 'چاپ فیش حقوقی',
             ),
             const SizedBox(height: 10),
             _actionTile(
               icon: Icons.table_view_outlined,
               title: 'خروجی اکسل (XLSX)',
-              subtitle: 'برگه کارکرد روزانه + برگه خلاصه ماه',
+              subtitle: 'برگه کارکرد روزانه + خلاصه ماه با مبالغ',
               onTap: _busy ? null : () => _exportExcel(month),
             ),
             if (_busy) ...<Widget>[
@@ -95,6 +92,94 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
                 style: TextStyle(fontSize: 10.5, color: palette.textMuted),
               ),
             ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _reportCard({
+    required JalaliMonth month,
+    required _ReportKind kind,
+    required String title,
+    required String subtitle,
+    required String printLabel,
+  }) {
+    final AppPalette palette = context.palette;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.primarySoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    kind == _ReportKind.attendance
+                        ? Icons.event_note_outlined
+                        : Icons.receipt_long_outlined,
+                    size: 20,
+                    color: palette.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        title,
+                        style: const TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            FilledButton.icon(
+              onPressed: _busy ? null : () => _printPdf(month, kind),
+              icon: const Icon(Icons.print_outlined, size: 18),
+              label: Text(printLabel),
+            ),
+            const SizedBox(height: 6),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed:
+                        _busy ? null : () => _previewPdf(month, kind),
+                    icon: const Icon(Icons.visibility_outlined, size: 17),
+                    label: const Text('پیش‌نمایش'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: _busy ? null : () => _sharePdf(month, kind),
+                    icon: const Icon(Icons.ios_share_outlined, size: 17),
+                    label: const Text('اشتراک'),
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
       ),
@@ -131,6 +216,22 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
+  String _fileName(JalaliMonth month, _ReportKind kind) =>
+      kind == _ReportKind.attendance
+          ? 'karkard_${month.key}.pdf'
+          : 'payslip_${month.key}.pdf';
+
+  String _reportTitle(_ReportKind kind) =>
+      kind == _ReportKind.attendance ? 'گزارش کارکرد' : 'فیش حقوقی';
+
+  Future<Uint8List> _renderPdf(JalaliMonth month, _ReportKind kind) async {
+    final PdfReportData data = await _buildPdfData(month);
+    if (kind == _ReportKind.attendance) {
+      return ref.read(pdfReportServiceProvider).renderAttendanceReport(data);
+    }
+    return ref.read(pdfReportServiceProvider).renderPayslip(data);
+  }
+
   Future<PdfReportData> _buildPdfData(JalaliMonth month) async {
     final MonthPayrollService service = ref.read(monthPayrollServiceProvider);
     final PayrollInputs inputs = await service.loadInputs(month);
@@ -147,18 +248,17 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     );
   }
 
-  Future<void> _previewPdf(JalaliMonth month) async {
+  Future<void> _previewPdf(JalaliMonth month, _ReportKind kind) async {
     setState(() => _busy = true);
     try {
-      final PdfReportData data = await _buildPdfData(month);
-      final Uint8List bytes =
-          await ref.read(pdfReportServiceProvider).renderMonthlySummary(data);
+      final Uint8List bytes = await _renderPdf(month, kind);
       if (!mounted) return;
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (BuildContext context) => PdfPreviewScreen(
             bytes: bytes,
-            fileName: 'payroll_${month.key}.pdf',
+            fileName: _fileName(month, kind),
+            title: 'پیش‌نمایش ${_reportTitle(kind)}',
           ),
         ),
       );
@@ -169,12 +269,10 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
   }
 
-  Future<void> _printPdf(JalaliMonth month) async {
+  Future<void> _printPdf(JalaliMonth month, _ReportKind kind) async {
     setState(() => _busy = true);
     try {
-      final PdfReportData data = await _buildPdfData(month);
-      final Uint8List bytes =
-          await ref.read(pdfReportServiceProvider).renderMonthlySummary(data);
+      final Uint8List bytes = await _renderPdf(month, kind);
       final bool ok = await ref.read(printingServiceProvider).printPdf(bytes);
       _message(ok ? 'پنجره چاپ باز شد.' : 'چاپ در دسترس نبود.');
     } catch (error) {
@@ -184,20 +282,21 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     }
   }
 
-  Future<void> _sharePdf(JalaliMonth month) async {
+  Future<void> _sharePdf(JalaliMonth month, _ReportKind kind) async {
     setState(() => _busy = true);
     try {
-      final PdfReportData data = await _buildPdfData(month);
-      final Uint8List bytes =
-          await ref.read(pdfReportServiceProvider).renderMonthlySummary(data);
+      final Uint8List bytes = await _renderPdf(month, kind);
+      final String fileName = _fileName(month, kind);
       final bool shared = await ref
           .read(printingServiceProvider)
-          .sharePdf(bytes, 'payroll_${month.key}.pdf');
+          .sharePdf(bytes, fileName);
       if (!shared) {
         const FileShareService fileShare = FileShareService();
-        final String path =
-            await fileShare.saveToTemp('payroll_${month.key}.pdf', bytes);
-        await fileShare.shareFile(path, subject: 'فیش ${month.label}');
+        final String path = await fileShare.saveToTemp(fileName, bytes);
+        await fileShare.shareFile(
+          path,
+          subject: '${_reportTitle(kind)} ${month.label}',
+        );
         if (mounted) setState(() => _lastExportPath = path);
       }
     } catch (error) {
