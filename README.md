@@ -3,8 +3,8 @@
 Single-user, **fully offline** work-hours and payroll app for Windows, Android and iOS.
 Flutter + SQLite (one local file). Persian RTL UI, Jalali calendar, Vazirmatn font.
 Phase 1 (MVP): work log, missions, monthly payroll, Excel export, PDF print, backup/restore.
-Phase 2 will add payslip printing only — the calculation engine and saved results already
-contain every payslip field.
+PDF output has two reports: گزارش کارکرد (attendance, no money) and فیش حقوقی (payslip).
+Both use the calculation engine and saved results.
 
 ---
 
@@ -202,7 +202,8 @@ lib/
     month_payroll_service.dart  loads rules + days + missions, saves snapshots
     backup_service.dart         zip backup, restore, safety backup, prune, undo
     excel_export_service.dart   two RTL sheets with real numbers
-    pdf_templates.dart          swappable PDF template interface + monthly summary
+    pdf_templates.dart          swappable PDF template interface + attendance report + payslip
+    pdf_text_shaper.dart        Persian shaping with ZWNJ handling for PDF text
     pdf_report_service.dart     embedded Vazirmatn, template registry
     printing_service.dart       print / share
     file_share_service.dart     temp file + system share sheet
@@ -215,6 +216,10 @@ lib/
                             backup, settings, PDF preview, "more"
 test/
   payroll_service_test.dart formulas, mission/leave rules, snapshot immutability
+  month_payroll_service_test.dart month snapshot and adjustments flow
+  pdf_report_test.dart      PDF report content and generation tests
+  pdf_text_shaper_test.dart ZWNJ and Persian shaping tests
+  jalali_date_test.dart     Jalali date boundary formatting tests
 tool/
   apply_display_name.py    sets the Persian label/title after `flutter create`
   patch_plugin_compile_sdk.py  raises a plugin's Android compileSdk in CI
@@ -357,15 +362,38 @@ The backup contains no credentials or secrets. The SQLite file itself is never c
 
 ### PDF (`pdf` + `printing`)
 
-* A4, RTL, embedded **Vazirmatn** (Regular + Bold from `assets/fonts/`).
-* Header: name, job title, workplace, Jalali month and creation date.
-* Summary strip, daily table, earnings/deductions tables, net-pay box, signature lines.
-* The overtime mode label is printed under the summary strip.
-* «مزایای ماه» (marriage, fixed benefits, custom benefits) and «کسورات ماه» (custom deductions) sections appear only when they have entries. The PDF layout and template interface are otherwise unchanged.
-* The page is always white with black text, in light and dark mode alike.
-* `PdfReportTemplate` is an interface with an id and a title. `MonthlySummaryTemplate` is
-  registered in `PdfReportService.templates`. Phase 2 only adds a `PayslipTemplate` and one
-  registry line; the engine, the snapshot and the saved `PayrollResult` stay unchanged.
+Two separate PDF report types are selectable in «گزارش‌ها». Both use A4, RTL and the
+embedded **Vazirmatn** font (Regular + Bold from `assets/fonts/`); no fallback font is used.
+The page is always white with black text, in light and dark mode alike.
+
+* **گزارش کارکرد (attendance report)** — header with person name, job title, company,
+  month and Jalali generation date; summary strip (work days, regular hours, overtime,
+  night shift, mission days); daily table (date, weekday, regular hours, overtime, night
+  shift, holiday flag, leave type, mission destination/note); hour/day totals line.
+  It contains **no monetary amounts anywhere** (no salary, benefits, deductions or net pay).
+* **فیش حقوقی (payslip)** — same header with the title «فیش حقوقی»; the same work
+  summary strip plus the overtime mode label; the «حقوق و مزایا» table lists all earning
+  lines (base salary, seniority, housing, food, overtime, night, holiday, mission,
+  marriage allowance, fixed benefits and each custom monthly benefit) and its total
+  includes them all; the «کسورات» table lists all deduction lines (employee insurance,
+  tax, unpaid leave, other deductions and each custom monthly deduction) and its total
+  includes them all; then the net-pay banner, signature lines and a footer with
+  personnel/insurance identity and page number. The old standalone «مزایای ماه» and
+  «کسورات ماه» boxes are removed. Displayed rows sum exactly to the displayed totals and
+  **net = جمع حقوق و مزایا − جمع کسورات** to the rial (covered by tests).
+* **Persian shaping / ZWNJ:** `lib/services/pdf_text_shaper.dart` converts Arabic/Persian
+  letters to their presentation forms (isolated/final/initial/medial). ZWNJ (U+200C) breaks
+  joining and is removed from the drawn text, so words such as اضافه‌کاری، شب‌کاری and
+  کمک‌هزینه render joined correctly. Every PDF text run and every table cell is shaped and
+  drawn with RTL bidi. Vazirmatn contains all needed presentation forms, so glyph subsetting
+  includes them.
+* `PdfReportTemplate` stays the swappable interface (id, title, build). The registry
+  `PdfReportService.templates` holds `attendance_report` (`AttendanceReportTemplate`) and
+  `payslip` (`PayslipTemplate`); `renderAttendanceReport` and `renderPayslip` render them.
+  The engine, the snapshot and the saved `PayrollResult` stay unchanged.
+* **Excel export is unchanged** and stays one workbook: «کارکرد روزانه» + «خلاصه ماه»
+  (which includes monetary summary rows) + the optional `Adjustments` sheet. It is not
+  split into a money-free attendance file.
 * Print on Windows opens the system dialog; on mobile the platform print sheet appears.
   Share/save uses the platform sheet.
 
@@ -421,6 +449,11 @@ start, not database work. Section 14 says what could not be measured.
 | Backup → delete DB → restore | Backup, remove the DB file with the app closed, reopen, restore the zip |
 | Excel sums | Open the `.xlsx`, select the hours columns, check the status-bar sum |
 | PDF font and print | Print on Windows and on a phone; Persian glyphs must be joined correctly |
+| Attendance PDF has no money | Open «گزارش‌ها» → «چاپ گزارش کارکرد»: no ریال/تومان, no salary, benefits, deductions or net pay |
+| Payslip totals | Open «چاپ فیش حقوقی»: every benefit/deduction row is inside its main table and net = جمع حقوق و مزایا − جمع کسورات |
+| ZWNJ words in PDF | Check اضافه‌کاری، شب‌کاری and کمک‌هزینه in the preview: letters must be joined correctly |
+| Day sheet without chips | Open a day: the preset chip row is gone; hours, overtime, night, holiday, leave, mission, note and Save are present |
+| Day sheet date | The two header lines show the same Jalali date and weekday; the day number is never 0 |
 | Kill app mid-entry | Save a day, force-close the app, reopen: the day must still be there |
 | Thousands separators | Type 1200000 in a rule or allowance field: it must show ۱٬۲۰۰٬۰۰۰ and save the same number |
 | Rule edit in place | Edit a rule version that no saved month uses: the table must keep one row with a new `updated_at` |
@@ -450,7 +483,8 @@ What was checked and what was not:
 * `flutter analyze` reports no errors and no warnings.
 * `flutter test` passes the payroll, Jalali-month, tax, snapshot, rules edit/delete,
   number formatter/parser, attendance, required-hours, overtime mode, marriage allowance,
-  fixed benefits, monthly adjustments, month snapshot flow and database migration tests.
+  fixed benefits, monthly adjustments, month snapshot flow, database migration, Jalali
+  date boundary, PDF report content/generation and ZWNJ shaping tests.
 * The icon and splash generators run and their files exist before the build.
 * `flutter build windows --release` produces `windows-release`.
 * `flutter build apk --debug` produces `android-apk-debug`.
@@ -462,7 +496,8 @@ What was checked and what was not:
 * How dark mode looks on a real screen; only the build is proven.
 * The icon on a real launcher and the title bar on a real Windows desktop.
 * Startup timing on a real device (no measurement was possible here).
-* PDF font shaping, print dialogs and Excel opening in Microsoft Excel.
+* Actual visual rendering of ZWNJ words (اضافه‌کاری، شب‌کاری، کمک‌هزینه) in generated PDFs,
+  print dialogs and Excel opening in Microsoft Excel.
 * Backup, restore and undo on real folders.
 * The iOS build.
 * A store-signed Android release (CI is debug-signed).
@@ -470,7 +505,8 @@ What was checked and what was not:
 * The overtime mode radio group in dark mode.
 * The custom adjustment sheet (add, validate, delete) on a real screen.
 * Overnight shifts and hybrid months with real data.
-* The PDF layout with the «مزایای ماه» and «کسورات ماه» sections and the overtime mode line.
+* The layout of the merged payslip tables when there are many benefit/deduction rows.
+* Dark mode readability of the new Reports screen buttons and report cards.
 * Excel columns summing and the `Adjustments` sheet opening in Microsoft Excel.
 * Restoring a backup made before this version (and after the schema 6 migration).
 * Dark mode with the new attendance, overtime-mode and marriage fields.
@@ -486,7 +522,9 @@ The app has two ways to fill a day; the mode is a setting, the stored rows are n
 converted by it.
 
 * **دستی (manual)** — the default. You type regular hours, overtime minutes and night
-  hours. Nothing else changes.
+  hours. Nothing else changes. The day sheet has the input fields only (regular hours,
+  overtime minutes, night shift, holiday toggle, leave, mission, note) and the Save
+  button; the old shortcut preset chips were removed.
 * **شناور (attendance)** — the label is «شناور»; the internal id stays `attendance`. You pick clock-in and clock-out with a 24-hour time
   picker (or press «اکنون» for the current time) and enter the day's break in minutes.
   The break field starts from the default break setting. The sheet shows the worked time
@@ -653,9 +691,10 @@ The «حقوق» screen has two buttons: «افزودن مزایا» and «اف�
   (`monthly_calcs.result.adjustments`). Editing or deleting entries does not change a saved
   month; press «محاسبه دوباره» and save to apply the change. Old snapshots have no array and
   are treated as empty.
-* PDF gets «مزایای ماه» (marriage, fixed, custom) and «کسورات ماه» (custom) sections only
-  when entries exist. Excel adds matching summary rows and an `Adjustments` sheet
-  (kind, name, amount, insurable, taxable, note) only when the month has adjustments.
+* In the payslip, custom benefits are merged into «حقوق و مزایا» and custom deductions
+  into «کسورات»; both totals include them (no separate month boxes). Excel adds matching
+  summary rows and an `Adjustments` sheet (kind, name, amount, insurable, taxable, note)
+  only when the month has adjustments.
 
 ## 26. Labels: شناور and required hours
 
@@ -669,12 +708,13 @@ The «حقوق» screen has two buttons: «افزودن مزایا» and «اف�
   field (480 → «۸:۰۰»). Daily above 24 hours and monthly above 300 hours are rejected with a
   Persian message.
 
-## 27. Phase 2 (payslip) — already prepared
+## 27. Phase 2 (payslip) — done
 
 * `PayrollService` is pure and takes a `LawParameters` snapshot.
-* `PayrollResult` already has base salary, allowances, overtime, night, holiday, mission,
+* `PayrollResult` has base salary, allowances, overtime, night, holiday, mission,
   insurance (employee/employer/base), taxable income, tax, deductions and net pay.
 * `monthly_calcs` stores the exact result, so a reprint is stable.
-* `AppSettings` already has personnel code, insurance number and print note.
-* Add `PayslipTemplate implements PdfReportTemplate`, register it, and add a button in
-  «گزارش‌ها». No change to the calculation engine is needed.
+* `AppSettings` has personnel code, insurance number and print note.
+* `PayslipTemplate implements PdfReportTemplate` is registered as `payslip`, and
+  «گزارش‌ها» has «چاپ فیش حقوقی» and «چاپ گزارش کارکرد». The calculation engine and saved
+  snapshots are unchanged.

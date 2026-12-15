@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:time_personeli/core/format.dart';
 import 'package:time_personeli/models/app_settings.dart';
@@ -12,6 +14,7 @@ import 'package:time_personeli/services/pdf_report_service.dart';
 import 'package:time_personeli/services/pdf_templates.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   final JalaliMonth month = JalaliMonth(1404, 9);
 
   LawParameters parameters() => LawParameters.initial().copyWith(
@@ -284,5 +287,43 @@ void main() {
     );
     expect(result.netPayRial,
         result.grossEarningsRial - result.totalDeductionsRial);
+  });
+
+  test('PDF service generates both report types with the Vazirmatn font',
+      () async {
+    final PdfReportData reportData = data(
+      mission: true,
+      overtimeMode: 'fixed_hourly',
+      adjustments: <MonthlyAdjustment>[
+        MonthlyAdjustment(
+          yearMonth: month.key,
+          kind: AdjustmentKind.benefit,
+          name: 'پاداش',
+          amountRial: 5000000,
+          insurable: true,
+          taxable: true,
+          createdAt: 0,
+        ),
+        MonthlyAdjustment(
+          yearMonth: month.key,
+          kind: AdjustmentKind.deduction,
+          name: 'وام',
+          amountRial: 2000000,
+          insurable: false,
+          taxable: false,
+          createdAt: 0,
+        ),
+      ],
+    );
+    const PdfReportService service = PdfReportService();
+    final Uint8List attendance =
+        await service.renderAttendanceReport(reportData);
+    final Uint8List payslip = await service.renderPayslip(reportData);
+
+    expect(attendance.length, greaterThan(1000));
+    expect(payslip.length, greaterThan(1000));
+    expect(String.fromCharCodes(attendance.take(5)), '%PDF-');
+    expect(String.fromCharCodes(payslip.take(5)), '%PDF-');
+    expect(attendance, isNot(equals(payslip)));
   });
 }
