@@ -2,6 +2,7 @@ import '../core/format.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/mission.dart';
+import '../models/monthly_adjustment.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import 'attendance_service.dart';
@@ -52,6 +53,10 @@ class PayrollService {
     /// «متأهل» setting. The allowance itself and its flags come from the rule
     /// snapshot in [parameters].
     bool isMarried = false,
+
+    /// Custom benefits and deductions of this month. They are copied into the
+    /// result so the snapshot keeps them.
+    List<MonthlyAdjustment> adjustments = const <MonthlyAdjustment>[],
   }) {
     final List<WorkDay> days = workDays
         .where((WorkDay d) => month.contains(d.date))
@@ -176,12 +181,31 @@ class PayrollService {
       parameters.fixedBenefit2Taxable,
     );
 
+    // Custom monthly adjustments. A benefit adds to gross and follows its own
+    // insurance/tax flags. A deduction is only taken from net pay after tax.
+    int customBenefitsTotal = 0;
+    int customBenefitsInsurable = 0;
+    int customBenefitsTaxable = 0;
+    int customDeductions = 0;
+    for (final MonthlyAdjustment entry in adjustments) {
+      final String cleanName = entry.name.trim();
+      if (cleanName.isEmpty || entry.amountRial <= 0) continue;
+      if (entry.kind == AdjustmentKind.deduction) {
+        customDeductions += entry.amountRial;
+        continue;
+      }
+      customBenefitsTotal += entry.amountRial;
+      if (entry.insurable) customBenefitsInsurable += entry.amountRial;
+      if (entry.taxable) customBenefitsTaxable += entry.amountRial;
+    }
+
     final int grossEarnings = baseSalary +
         seniorityPay +
         parameters.housingAllowanceRial +
         parameters.foodAllowanceRial +
         marriagePay +
         fixedBenefitsTotal +
+        customBenefitsTotal +
         overtimePay +
         nightShiftPay +
         holidayPay +
@@ -191,7 +215,8 @@ class PayrollService {
     // Mission allowance is not insurance-bearing by default.
     final int nonInsurableEarnings = missionPayRounded +
         (parameters.marriageAllowanceInsurable ? 0 : marriagePay) +
-        (fixedBenefitsTotal - fixedBenefitsInsurable);
+        (fixedBenefitsTotal - fixedBenefitsInsurable) +
+        (customBenefitsTotal - customBenefitsInsurable);
     final int rawInsuranceBase = grossEarnings - nonInsurableEarnings;
     final int insuranceBase = parameters.insuranceCeilingRial > 0 &&
             rawInsuranceBase > parameters.insuranceCeilingRial
@@ -205,7 +230,8 @@ class PayrollService {
     // --- Tax -------------------------------------------------------------
     final int nonTaxableEarnings =
         (parameters.marriageAllowanceTaxable ? 0 : marriagePay) +
-            (fixedBenefitsTotal - fixedBenefitsTaxable);
+            (fixedBenefitsTotal - fixedBenefitsTaxable) +
+            (customBenefitsTotal - customBenefitsTaxable);
     final int taxableBeforeExemption =
         grossEarnings - nonTaxableEarnings - insuranceEmployee;
     final int taxable = (taxableBeforeExemption -
@@ -219,7 +245,8 @@ class PayrollService {
     final int unpaidDeduction = parameters.deductUnpaidLeave
         ? (unpaidLeaveDays * dailyRate).round()
         : 0;
-    final int totalDeductions = insuranceEmployee + tax + unpaidDeduction;
+    final int totalDeductions =
+        insuranceEmployee + tax + unpaidDeduction + customDeductions;
     final int netPay = grossEarnings - totalDeductions;
 
     return PayrollResult(
@@ -246,6 +273,8 @@ class PayrollService {
       marriageAllowanceInsurable: parameters.marriageAllowanceInsurable,
       marriageAllowanceTaxable: parameters.marriageAllowanceTaxable,
       fixedBenefits: fixedBenefits,
+      adjustments: List<MonthlyAdjustment>.unmodifiable(adjustments),
+      customDeductionsRial: customDeductions,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),

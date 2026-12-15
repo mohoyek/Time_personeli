@@ -15,7 +15,9 @@ class AppInfo {
   /// 3 = adds `law_versions.updated_at` for in-place rule edits.
   /// 4 = overtime is stored as integer minutes (`work_days.overtime_minutes`).
   /// 5 = attendance mode: clock-in/out and break minutes, plus its settings.
-  static const int schemaVersion = 5;
+  /// 6 = per-month custom adjustments table and the overtime-mode/marriage
+  ///     settings (see `AppDatabase.migrate`).
+  static const int schemaVersion = 6;
 
   /// Backup file naming prefix. Files sort lexicographically by time.
   static const String backupPrefix = 'time_personeli_backup_';

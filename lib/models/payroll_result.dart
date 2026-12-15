@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'monthly_adjustment.dart';
+
 /// One row of an earnings/deduction breakdown in a payslip.
 class PayrollLine {
   const PayrollLine({
@@ -53,6 +55,8 @@ class PayrollResult {
     this.marriageAllowanceInsurable = false,
     this.marriageAllowanceTaxable = false,
     this.fixedBenefits = const <PayrollLine>[],
+    this.adjustments = const <MonthlyAdjustment>[],
+    this.customDeductionsRial = 0,
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -118,6 +122,12 @@ class PayrollResult {
 
   /// Applied fixed benefits of the rule snapshot (amount > 0, name non-empty).
   final List<PayrollLine> fixedBenefits;
+
+  /// Custom monthly benefits and deductions copied into the snapshot.
+  final List<MonthlyAdjustment> adjustments;
+
+  /// Sum of custom deductions (kind == deduction), taken from net after tax.
+  final int customDeductionsRial;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -153,7 +163,57 @@ class PayrollResult {
       insuranceEmployeeRial +
       taxRial +
       unpaidLeaveDeductionRial +
-      otherDeductionsRial;
+      otherDeductionsRial +
+      customDeductionsRial;
+
+  /// Custom benefit adjustments that are applied (name non-empty, amount > 0).
+  List<PayrollLine> get _customBenefitLines {
+    final List<PayrollLine> lines = <PayrollLine>[];
+    for (int i = 0; i < adjustments.length; i++) {
+      final MonthlyAdjustment entry = adjustments[i];
+      if (entry.kind != AdjustmentKind.benefit) continue;
+      final String name = entry.name.trim();
+      if (name.isEmpty || entry.amountRial <= 0) continue;
+      lines.add(PayrollLine(
+        key: 'adjustmentBenefit$i',
+        label: name,
+        amountRial: entry.amountRial,
+      ));
+    }
+    return lines;
+  }
+
+  /// Custom deduction adjustments that are applied (name non-empty, amount > 0).
+  List<PayrollLine> get _customDeductionLines {
+    final List<PayrollLine> lines = <PayrollLine>[];
+    for (int i = 0; i < adjustments.length; i++) {
+      final MonthlyAdjustment entry = adjustments[i];
+      if (entry.kind != AdjustmentKind.deduction) continue;
+      final String name = entry.name.trim();
+      if (name.isEmpty || entry.amountRial <= 0) continue;
+      lines.add(PayrollLine(
+        key: 'adjustmentDeduction$i',
+        label: name,
+        amountRial: entry.amountRial,
+      ));
+    }
+    return lines;
+  }
+
+  /// Marriage allowance, fixed benefits and custom benefits of this month.
+  /// The PDF «مزایای ماه» section and the Excel rows use this list.
+  List<PayrollLine> get monthEarningLines => <PayrollLine>[
+        if (marriageAllowanceRial > 0)
+          PayrollLine(
+              key: 'marriage',
+              label: 'حق تاهل',
+              amountRial: marriageAllowanceRial),
+        ...fixedBenefits,
+        ..._customBenefitLines,
+      ];
+
+  /// Custom deductions of this month (PDF «کسورات ماه» section).
+  List<PayrollLine> get monthDeductionLines => _customDeductionLines;
 
   /// Ordered earnings lines, ready for a payslip template.
   List<PayrollLine> get earningLines => <PayrollLine>[
@@ -178,6 +238,7 @@ class PayrollResult {
               label: 'حق تاهل',
               amountRial: marriageAllowanceRial),
         ...fixedBenefits,
+        ..._customBenefitLines,
         if (overtimePayRial > 0)
           PayrollLine(
               key: 'overtime',
@@ -216,6 +277,7 @@ class PayrollResult {
               key: 'unpaidLeave',
               label: 'کسر مرخصی بدون حقوق',
               amountRial: unpaidLeaveDeductionRial),
+        ..._customDeductionLines,
         if (otherDeductionsRial > 0)
           PayrollLine(
               key: 'otherDeduction',
@@ -244,6 +306,9 @@ class PayrollResult {
         'marriage_allowance_taxable': marriageAllowanceTaxable,
         'fixed_benefits':
             fixedBenefits.map((PayrollLine line) => line.toJson()).toList(),
+        'adjustments':
+            adjustments.map((MonthlyAdjustment a) => a.toJson()).toList(),
+        'custom_deductions': customDeductionsRial,
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -313,6 +378,8 @@ class PayrollResult {
               .map((Map<dynamic, dynamic> entry) => PayrollLine.fromJson(
                   Map<String, dynamic>.from(entry)))
               .toList(growable: false),
+      adjustments: MonthlyAdjustment.listFromJson(json['adjustments']),
+      customDeductionsRial: i('custom_deductions'),
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

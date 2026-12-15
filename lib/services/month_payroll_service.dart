@@ -4,6 +4,7 @@ import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/law_version.dart';
 import '../models/mission.dart';
+import '../models/monthly_adjustment.dart';
 import '../models/monthly_calc.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
@@ -35,6 +36,8 @@ class MonthPayrollService {
       month.firstDay,
       month.lastDay,
     );
+    final List<MonthlyAdjustment> adjustments =
+        await repository.monthlyAdjustments(month.key);
     final AppSettings settings = await repository.loadSettings();
     return PayrollInputs(
       month: month,
@@ -42,6 +45,7 @@ class MonthPayrollService {
       workDays: workDays,
       missions: missions,
       settings: settings,
+      adjustments: adjustments,
     );
   }
 
@@ -75,6 +79,7 @@ class MonthPayrollService {
       overtimeMode: settings.overtimeMode.value,
       fixedOvertimeHourlyRate: settings.fixedOvertimeHourlyRate,
       isMarried: settings.isMarried,
+      adjustments: inputs.adjustments,
     );
   }
 
@@ -109,6 +114,7 @@ class PayrollInputs {
     required this.workDays,
     required this.missions,
     this.settings = const AppSettings(),
+    this.adjustments = const <MonthlyAdjustment>[],
   });
 
   final JalaliMonth month;
@@ -116,6 +122,7 @@ class PayrollInputs {
   final List<WorkDay> workDays;
   final List<Mission> missions;
   final AppSettings settings;
+  final List<MonthlyAdjustment> adjustments;
 
   LawParameters get parameters =>
       lawVersion?.parameters ?? LawParameters.initial();

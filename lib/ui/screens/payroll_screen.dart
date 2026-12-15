@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../models/jalali_month.dart';
+import '../../models/monthly_adjustment.dart';
 import '../../models/monthly_calc.dart';
 import '../../models/payroll_result.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
+import '../widgets/adjustment_sheet.dart';
 import '../widgets/month_selector.dart';
 import '../widgets/page_body.dart';
 
@@ -21,6 +23,9 @@ class PayrollScreen extends ConsumerWidget {
     final MonthlyCalc? saved = ref.watch(monthCalcProvider).asData?.value;
     final PayrollResult? live = ref.watch(liveResultProvider).asData?.value;
     final PayrollResult? result = saved?.result ?? live;
+    final List<MonthlyAdjustment> adjustments =
+        ref.watch(monthAdjustmentsProvider).asData?.value ??
+            <MonthlyAdjustment>[];
     final AppPalette palette = context.palette;
 
     return PageBody(
@@ -60,6 +65,32 @@ class PayrollScreen extends ConsumerWidget {
                 ),
               ],
             ),
+            const SizedBox(height: 8),
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _addAdjustment(
+                        context, ref, month, AdjustmentKind.benefit),
+                    icon: const Icon(Icons.add_card_outlined, size: 18),
+                    label: const Text('افزودن مزایا'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: OutlinedButton.icon(
+                    onPressed: () => _addAdjustment(
+                        context, ref, month, AdjustmentKind.deduction),
+                    icon: const Icon(Icons.remove_circle_outline, size: 18),
+                    label: const Text('افزودن کسورات'),
+                  ),
+                ),
+              ],
+            ),
+            if (adjustments.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 10),
+              _adjustmentsCard(context, palette, ref, adjustments),
+            ],
             const SizedBox(height: 12),
             if (saved != null) _savedNote(palette, saved),
             const SizedBox(height: 10),
@@ -92,6 +123,184 @@ class PayrollScreen extends ConsumerWidget {
             const SizedBox(height: 10),
             _employerCard(result),
           ],
+        ],
+      ),
+    );
+  }
+
+  Future<void> _addAdjustment(
+    BuildContext context,
+    WidgetRef ref,
+    JalaliMonth month,
+    AdjustmentKind kind,
+  ) async {
+    final bool? saved = await showAdjustmentSheet(
+      context,
+      month: month,
+      kind: kind,
+    );
+    if (saved != true) return;
+    refreshMonthData(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          kind == AdjustmentKind.benefit
+              ? 'مزایای ماه اضافه شد. برای اعمال در محاسبه ذخیره‌شده، دوباره محاسبه کنید.'
+              : 'کسورات ماه اضافه شد. برای اعمال در محاسبه ذخیره‌شده، دوباره محاسبه کنید.',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteAdjustment(
+    BuildContext context,
+    WidgetRef ref,
+    MonthlyAdjustment adjustment,
+  ) async {
+    final int? id = adjustment.id;
+    if (id == null) return;
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('حذف مورد'),
+        content: Text('«${adjustment.name}» حذف شود؟'),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('انصراف'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('حذف'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true) return;
+    await ref.read(repositoryProvider).deleteMonthlyAdjustment(id);
+    refreshMonthData(ref);
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text(
+            'مورد حذف شد. برای اعمال در محاسبه ذخیره‌شده، دوباره محاسبه کنید.'),
+      ),
+    );
+  }
+
+  Widget _adjustmentsCard(
+    BuildContext context,
+    AppPalette palette,
+    WidgetRef ref,
+    List<MonthlyAdjustment> adjustments,
+  ) {
+    final List<MonthlyAdjustment> benefits = adjustments
+        .where((MonthlyAdjustment a) => a.kind == AdjustmentKind.benefit)
+        .toList(growable: false);
+    final List<MonthlyAdjustment> deductions = adjustments
+        .where((MonthlyAdjustment a) => a.kind == AdjustmentKind.deduction)
+        .toList(growable: false);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            const Text(
+              'مزایا و کسورات این ماه',
+              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+            if (benefits.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'مزایا',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: palette.primary,
+                ),
+              ),
+              ...benefits.map(
+                (MonthlyAdjustment a) => _adjustmentRow(context, ref, a),
+              ),
+            ],
+            if (deductions.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'کسورات',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: palette.danger,
+                ),
+              ),
+              ...deductions.map(
+                (MonthlyAdjustment a) => _adjustmentRow(context, ref, a),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              'این موارد با ذخیره ماه در محاسبه ثبت می‌شوند. تغییر یا حذف آن‌ها '
+              'محاسبه ذخیره‌شده را عوض نمی‌کند تا وقتی دوباره محاسبه و ذخیره شود.',
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.7,
+                color: palette.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _adjustmentRow(
+    BuildContext context,
+    WidgetRef ref,
+    MonthlyAdjustment adjustment,
+  ) {
+    final AppPalette palette = context.palette;
+    final List<String> tags = <String>[
+      if (adjustment.kind == AdjustmentKind.benefit) ...<String>[
+        if (adjustment.insurable) 'مشمول بیمه',
+        if (adjustment.taxable) 'مشمول مالیات',
+      ],
+    ];
+    final String note = adjustment.note.trim();
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 3),
+      child: Row(
+        children: <Widget>[
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: <Widget>[
+                Text(
+                  adjustment.name,
+                  style: const TextStyle(fontSize: 12),
+                ),
+                if (tags.isNotEmpty || note.isNotEmpty)
+                  Text(
+                    <String>[
+                      ...tags,
+                      if (note.isNotEmpty) note,
+                    ].join(' • '),
+                    style: TextStyle(fontSize: 10, color: palette.textMuted),
+                  ),
+              ],
+            ),
+          ),
+          Text(
+            formatRial(adjustment.amountRial),
+            style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+          ),
+          IconButton(
+            tooltip: 'حذف',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _deleteAdjustment(context, ref, adjustment),
+            icon: Icon(Icons.delete_outline, size: 18, color: palette.danger),
+          ),
         ],
       ),
     );

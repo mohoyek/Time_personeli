@@ -40,7 +40,7 @@ class AppDatabase {
       },
       onUpgrade: (Database db, int oldVersion, int newVersion) async {
         // Migrations are additive. Schema version 1 is the MVP baseline.
-        await _migrate(db, oldVersion, newVersion);
+        await migrate(db, oldVersion, newVersion);
       },
       onDowngrade: (Database db, int oldVersion, int newVersion) async {
         // Only reached when the user restores a backup from a newer app
@@ -126,11 +126,30 @@ class AppDatabase {
       )
     ''');
     await db.execute('CREATE INDEX idx_work_days_date ON work_days(date)');
+    await db.execute('''
+      CREATE TABLE monthly_adjustments (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        year_month TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        name TEXT NOT NULL,
+        amount INTEGER NOT NULL DEFAULT 0,
+        is_insurable INTEGER NOT NULL DEFAULT 0,
+        is_taxable INTEGER NOT NULL DEFAULT 0,
+        note TEXT,
+        created_at INTEGER NOT NULL
+      )
+    ''');
     await db.execute('CREATE INDEX idx_missions_range ON missions(start_date, end_date)');
     await db.execute('CREATE INDEX idx_monthly_month ON monthly_calcs(month_key)');
+    await db.execute(
+        'CREATE INDEX idx_monthly_adjustments_month ON monthly_adjustments(year_month)');
   }
 
-  static Future<void> _migrate(
+  /// Runs the schema upgrades from [oldVersion] to [newVersion].
+  ///
+  /// Public so tests can run the same steps twice and prove that every step
+  /// is safe to repeat. Each step checks the current shape first.
+  static Future<void> migrate(
       Database db, int oldVersion, int newVersion) async {
     // Future schema changes go here, each guarded by its version.
 
@@ -220,6 +239,44 @@ class AppDatabase {
         'monthly_required_minutes': '10560',
         'default_break_minutes': '0',
         'overtime_basis': 'daily',
+      };
+      for (final MapEntry<String, String> entry in defaults.entries) {
+        await db.insert(
+          'settings',
+          <String, Object?>{'key': entry.key, 'value': entry.value},
+          conflictAlgorithm: ConflictAlgorithm.ignore,
+        );
+      }
+    }
+
+    if (oldVersion < 6) {
+      // Schema 6 adds per-month custom benefits and deductions and the
+      // overtime-mode / marriage settings. Rule fields for marriage and fixed
+      // benefits live inside `law_versions.parameters` JSON; older parameter
+      // or snapshot JSON simply decodes them as 0 / the documented defaults.
+      // Existing work_days and monthly_calcs rows are not touched.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS monthly_adjustments (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          year_month TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          name TEXT NOT NULL,
+          amount INTEGER NOT NULL DEFAULT 0,
+          is_insurable INTEGER NOT NULL DEFAULT 0,
+          is_taxable INTEGER NOT NULL DEFAULT 0,
+          note TEXT,
+          created_at INTEGER NOT NULL
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_monthly_adjustments_month '
+        'ON monthly_adjustments(year_month)',
+      );
+
+      final Map<String, String> defaults = <String, String>{
+        'overtime_mode': 'law',
+        'fixed_overtime_hourly_rate': '0',
+        'is_married': '0',
       };
       for (final MapEntry<String, String> entry in defaults.entries) {
         await db.insert(

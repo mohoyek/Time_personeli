@@ -3,6 +3,7 @@ import 'package:time_personeli/core/format.dart';
 import 'package:time_personeli/models/jalali_month.dart';
 import 'package:time_personeli/models/law_parameters.dart';
 import 'package:time_personeli/models/mission.dart';
+import 'package:time_personeli/models/monthly_adjustment.dart';
 import 'package:time_personeli/models/monthly_calc.dart';
 import 'package:time_personeli/models/payroll_result.dart';
 import 'package:time_personeli/models/work_day.dart';
@@ -742,6 +743,213 @@ void main() {
     );
     expect(parsed.grossEarningsRial, 160000000);
     expect(parsed.netPayRial, 145000000);
+  });
+
+  MonthlyAdjustment benefit(
+    String name,
+    int amount, {
+    bool insurable = true,
+    bool taxable = true,
+  }) =>
+      MonthlyAdjustment(
+        yearMonth: month.key,
+        kind: AdjustmentKind.benefit,
+        name: name,
+        amountRial: amount,
+        insurable: insurable,
+        taxable: taxable,
+        createdAt: 0,
+      );
+
+  MonthlyAdjustment deduction(String name, int amount) => MonthlyAdjustment(
+        yearMonth: month.key,
+        kind: AdjustmentKind.deduction,
+        name: name,
+        amountRial: amount,
+        insurable: false,
+        taxable: false,
+        createdAt: 0,
+      );
+
+  test('custom benefit with insurable=true joins the insurance base', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: <MonthlyAdjustment>[benefit('پاداش', 5000000)],
+    );
+
+    expect(result.grossEarningsRial, 156000000);
+    expect(result.insuranceBaseRial, 156000000);
+    expect(result.insuranceEmployeeRial, (156000000 * 0.07).round());
+    expect(result.taxableIncomeRial,
+        156000000 - (156000000 * 0.07).round());
+    expect(result.adjustments, hasLength(1));
+    expect(
+      result.earningLines.any((PayrollLine line) =>
+          line.label == 'پاداش' && line.amountRial == 5000000),
+      isTrue,
+    );
+  });
+
+  test('custom benefit with insurable=false stays out of the insurance base',
+      () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: <MonthlyAdjustment>[
+        benefit('کمک', 5000000, insurable: false),
+      ],
+    );
+
+    expect(result.grossEarningsRial, 156000000);
+    expect(result.insuranceBaseRial, 151000000);
+    expect(result.insuranceEmployeeRial, (151000000 * 0.07).round());
+    expect(result.taxableIncomeRial,
+        156000000 - (151000000 * 0.07).round());
+  });
+
+  test('custom benefit with taxable=false stays out of the tax base', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: <MonthlyAdjustment>[
+        benefit('کمک', 5000000, taxable: false),
+      ],
+    );
+
+    expect(result.grossEarningsRial, 156000000);
+    expect(result.insuranceBaseRial, 156000000);
+    expect(result.taxableIncomeRial,
+        151000000 - (156000000 * 0.07).round());
+  });
+
+  test('custom deduction reduces only net pay, after tax', () {
+    final PayrollResult without = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+    );
+    final PayrollResult withDeduction = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: <MonthlyAdjustment>[deduction('وام', 2000000)],
+    );
+
+    expect(withDeduction.grossEarningsRial, without.grossEarningsRial);
+    expect(withDeduction.insuranceBaseRial, without.insuranceBaseRial);
+    expect(withDeduction.insuranceEmployeeRial, without.insuranceEmployeeRial);
+    expect(withDeduction.taxableIncomeRial, without.taxableIncomeRial);
+    expect(withDeduction.taxRial, without.taxRial);
+    expect(withDeduction.customDeductionsRial, 2000000);
+    expect(withDeduction.totalDeductionsRial,
+        without.totalDeductionsRial + 2000000);
+    expect(withDeduction.netPayRial, without.netPayRial - 2000000);
+    expect(
+      withDeduction.deductionLines.any((PayrollLine line) =>
+          line.label == 'وام' && line.amountRial == 2000000),
+      isTrue,
+    );
+    expect(
+      without.deductionLines.any((PayrollLine line) => line.label == 'وام'),
+      isFalse,
+    );
+  });
+
+  test('several custom benefits and deductions combine correctly', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: <MonthlyAdjustment>[
+        benefit('پاداش', 5000000),
+        benefit('کمک', 3000000, insurable: false, taxable: false),
+        deduction('وام', 2000000),
+        deduction('جریمه', 1000000),
+      ],
+    );
+
+    // Gross = 151,000,000 + 5,000,000 + 3,000,000.
+    expect(result.grossEarningsRial, 159000000);
+    // Only «پاداش» is insurable: 151,000,000 + 5,000,000.
+    expect(result.insuranceBaseRial, 156000000);
+    expect(result.customDeductionsRial, 3000000);
+    expect(result.adjustments, hasLength(4));
+    expect(result.monthEarningLines.map((PayrollLine l) => l.label),
+        <String>['پاداش', 'کمک']);
+    expect(result.monthDeductionLines.map((PayrollLine l) => l.label),
+        <String>['وام', 'جریمه']);
+    // «کمک» is not taxable: 159,000,000 - 3,000,000 - insurance.
+    expect(result.taxableIncomeRial,
+        159000000 - 3000000 - (156000000 * 0.07).round());
+    expect(
+      result.netPayRial,
+      159000000 -
+          result.insuranceEmployeeRial -
+          result.taxRial -
+          3000000,
+    );
+  });
+
+  test('adjustments survive a snapshot round trip and old snapshots are empty',
+      () {
+    final List<MonthlyAdjustment> adjustments = <MonthlyAdjustment>[
+      benefit('پاداش', 5000000),
+      deduction('وام', 2000000),
+    ];
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      adjustments: adjustments,
+      computedAt: DateTime(2025, 1, 1),
+    );
+    final MonthlyCalc saved = MonthlyCalc(
+      monthKey: month.key,
+      monthStart: month.firstDay,
+      lawVersionId: 1,
+      lawVersionLabel: 'test',
+      parameters: baseParameters(),
+      result: result,
+      computedAt: result.computedAt,
+    );
+    final MonthlyCalc restored = MonthlyCalc.fromDbMap(saved.toDbMap());
+
+    expect(restored.result.adjustments, hasLength(2));
+    expect(restored.result.adjustments[0].name, 'پاداش');
+    expect(restored.result.adjustments[0].kind, AdjustmentKind.benefit);
+    expect(restored.result.adjustments[0].amountRial, 5000000);
+    expect(restored.result.adjustments[1].name, 'وام');
+    expect(restored.result.adjustments[1].kind, AdjustmentKind.deduction);
+    expect(restored.result.customDeductionsRial, 2000000);
+    expect(restored.result.netPayRial, result.netPayRial);
+
+    final Map<String, dynamic> oldJson = <String, dynamic>{
+      'monthKey': month.key,
+      'netPayRial': 145000000,
+    };
+    final PayrollResult old = PayrollResult.fromJson(oldJson);
+    expect(old.adjustments, isEmpty);
+    expect(old.customDeductionsRial, 0);
+    expect(old.totalDeductionsRial, 0);
+    expect(old.netPayRial, 145000000);
   });
 
   test('payroll result survives a JSON round trip', () {

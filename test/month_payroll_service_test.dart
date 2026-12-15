@@ -9,6 +9,7 @@ import 'package:time_personeli/models/app_settings.dart';
 import 'package:time_personeli/models/jalali_month.dart';
 import 'package:time_personeli/models/law_parameters.dart';
 import 'package:time_personeli/models/law_version.dart';
+import 'package:time_personeli/models/monthly_adjustment.dart';
 import 'package:time_personeli/models/monthly_calc.dart';
 import 'package:time_personeli/models/payroll_result.dart';
 import 'package:time_personeli/models/work_day.dart';
@@ -114,5 +115,124 @@ void main() {
     final MonthlyCalc recalculated = await service.calculateAndSave(month);
     expect(recalculated.result.overtimeMode, 'fixed_hourly');
     expect(recalculated.result.overtimePayRial, 233333);
+  });
+
+  MonthlyAdjustment newAdjustment({
+    AdjustmentKind kind = AdjustmentKind.benefit,
+    String name = 'پاداش',
+    int amountRial = 5000000,
+    bool insurable = true,
+    bool taxable = true,
+    String yearMonth = '1404-09',
+    String note = '',
+  }) =>
+      MonthlyAdjustment(
+        yearMonth: yearMonth,
+        kind: kind,
+        name: name,
+        amountRial: amountRial,
+        insurable: insurable,
+        taxable: taxable,
+        note: note,
+        createdAt: 0,
+      );
+
+  test('a custom adjustment belongs only to its own month', () async {
+    await repository.insertMonthlyAdjustment(newAdjustment(name: 'پاداش'));
+    await repository.insertMonthlyAdjustment(
+      newAdjustment(name: 'وام ماه بعد', kind: AdjustmentKind.deduction,
+          yearMonth: '1404-10'),
+    );
+
+    final MonthlyCalc saved = await service.calculateAndSave(month);
+    expect(saved.result.adjustments, hasLength(1));
+    expect(saved.result.adjustments.single.name, 'پاداش');
+    expect(saved.result.grossEarningsRial, 156000000);
+  });
+
+  test('deleting an adjustment disappears after recalculation', () async {
+    final int id = await repository.insertMonthlyAdjustment(
+      newAdjustment(
+        kind: AdjustmentKind.deduction,
+        name: 'وام',
+        amountRial: 2000000,
+        insurable: false,
+        taxable: false,
+      ),
+    );
+    final MonthlyCalc saved = await service.calculateAndSave(month);
+    expect(saved.result.adjustments, hasLength(1));
+    expect(saved.result.customDeductionsRial, 2000000);
+
+    await repository.deleteMonthlyAdjustment(id);
+
+    // The saved snapshot keeps its old numbers until it is recalculated.
+    final MonthlyCalc? stillSaved = await service.saved(month);
+    expect(stillSaved!.result.adjustments, hasLength(1));
+    expect(stillSaved.result.customDeductionsRial, 2000000);
+    expect(stillSaved.result.netPayRial, saved.result.netPayRial);
+
+    // A live calculation already sees the deletion.
+    final PayrollResult live = await service.calculate(month);
+    expect(live.adjustments, isEmpty);
+    expect(live.customDeductionsRial, 0);
+
+    // Recalculation and save updates the snapshot.
+    final MonthlyCalc recalculated = await service.calculateAndSave(month);
+    expect(recalculated.result.adjustments, isEmpty);
+    expect(recalculated.result.customDeductionsRial, 0);
+    expect(recalculated.result.netPayRial,
+        greaterThan(saved.result.netPayRial));
+  });
+
+  test('snapshot keeps its adjustments after recalculation with new rules',
+      () async {
+    await repository.insertMonthlyAdjustment(
+      newAdjustment(name: 'پاداش', amountRial: 5000000),
+    );
+    await repository.insertMonthlyAdjustment(
+      newAdjustment(
+        kind: AdjustmentKind.deduction,
+        name: 'وام',
+        amountRial: 2000000,
+        insurable: false,
+        taxable: false,
+      ),
+    );
+    final MonthlyCalc first = await service.calculateAndSave(month);
+    expect(first.result.adjustments, hasLength(2));
+    expect(first.result.baseSalaryRial, 120000000);
+
+    // A new rule version starts on the same day with a doubled base salary,
+    // so it is the newest version for this month.
+    await repository.insertLawVersion(
+      LawVersion(
+        label: 'قانون کار جدید',
+        effectiveFrom: DateTime(2025, 3, 21),
+        parameters: LawParameters.initial().copyWith(
+          baseMonthlySalaryRial: 240000000,
+          housingAllowanceRial: 0,
+          foodAllowanceRial: 0,
+          standardDailyHours: 8,
+          taxExemptionMonthlyRial: 0,
+        ),
+        createdAt: DateTime(2025, 3, 22),
+      ),
+    );
+
+    final MonthlyCalc second = await service.calculateAndSave(month);
+    expect(second.result.baseSalaryRial, 240000000);
+    expect(second.result.adjustments, hasLength(2));
+    expect(second.result.adjustments[0].name, 'پاداش');
+    expect(second.result.adjustments[0].amountRial, 5000000);
+    expect(second.result.adjustments[1].name, 'وام');
+    expect(second.result.adjustments[1].kind, AdjustmentKind.deduction);
+    expect(second.result.customDeductionsRial, 2000000);
+    expect(second.result.grossEarningsRial, 245000000);
+
+    final MonthlyCalc? stored = await service.saved(month);
+    expect(stored!.lawVersionLabel, 'قانون کار جدید');
+    expect(stored.result.adjustments, hasLength(2));
+    expect(stored.result.netPayRial, second.result.netPayRial);
   });
 }

@@ -6,6 +6,7 @@ import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/law_version.dart';
 import '../models/mission.dart';
+import '../models/monthly_adjustment.dart';
 import '../models/monthly_calc.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
@@ -254,6 +255,33 @@ class Repository {
       );
       await txn.delete('missions', where: 'id = ?', whereArgs: <Object?>[id]);
     });
+  }
+
+  // ---------------------------------------------------------------------
+  // Monthly adjustments (custom benefits and deductions)
+  // ---------------------------------------------------------------------
+
+  Future<List<MonthlyAdjustment>> monthlyAdjustments(String yearMonth) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'monthly_adjustments',
+      where: 'year_month = ?',
+      whereArgs: <Object?>[yearMonth],
+      orderBy: 'id ASC',
+    );
+    return rows.map(MonthlyAdjustment.fromDbMap).toList(growable: false);
+  }
+
+  Future<int> insertMonthlyAdjustment(MonthlyAdjustment adjustment) async {
+    final Map<String, Object?> values = adjustment.toDbMap()..remove('id');
+    return db.insert('monthly_adjustments', values);
+  }
+
+  Future<void> deleteMonthlyAdjustment(int id) async {
+    await db.delete(
+      'monthly_adjustments',
+      where: 'id = ?',
+      whereArgs: <Object?>[id],
+    );
   }
 
   // ---------------------------------------------------------------------

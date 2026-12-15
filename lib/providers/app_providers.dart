@@ -6,6 +6,7 @@ import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/law_version.dart';
 import '../models/mission.dart';
+import '../models/monthly_adjustment.dart';
 import '../models/monthly_calc.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
@@ -111,6 +112,13 @@ final FutureProvider<List<Mission>> monthMissionsProvider =
       .missionsBetween(month.firstDay, month.lastDay);
 });
 
+/// Custom benefits and deductions of the selected month.
+final FutureProvider<List<MonthlyAdjustment>> monthAdjustmentsProvider =
+    FutureProvider<List<MonthlyAdjustment>>((Ref ref) {
+  final JalaliMonth month = ref.watch(selectedMonthProvider);
+  return ref.watch(repositoryProvider).monthlyAdjustments(month.key);
+});
+
 /// Saved snapshot of the selected month, if any.
 final FutureProvider<MonthlyCalc?> monthCalcProvider =
     FutureProvider<MonthlyCalc?>((Ref ref) {
@@ -135,6 +143,7 @@ final FutureProvider<PayrollResult> monthTotalsProvider =
 /// Invalidates everything that depends on the current month's data.
 void refreshMonthData(WidgetRef ref) {
   ref.invalidate(workDaysProvider);
+  ref.invalidate(monthAdjustmentsProvider);
   ref.invalidate(monthMissionsProvider);
   ref.invalidate(monthCalcProvider);
   ref.invalidate(liveResultProvider);
