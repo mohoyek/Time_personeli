@@ -137,10 +137,13 @@ DateTime? parseDateKey(String? value) {
 
 DateTime dateOnly(DateTime date) => DateTime(date.year, date.month, date.day);
 
-Jalali toJalali(DateTime date) => Jalali.fromDateTime(date);
+/// Converts [date] to Jalali using its calendar day only, so a time of day or
+/// a UTC flag can never shift the day at a month boundary.
+Jalali toJalali(DateTime date) =>
+    Jalali.fromDateTime(DateTime(date.year, date.month, date.day));
 
 String formatDate(DateTime date) {
-  final Jalali j = Jalali.fromDateTime(date);
+  final Jalali j = toJalali(date);
   return toPersianDigits(
     '${j.year}/${j.month.toString().padLeft(2, '0')}/'
     '${j.day.toString().padLeft(2, '0')}',
@@ -148,7 +151,7 @@ String formatDate(DateTime date) {
 }
 
 String formatDateLong(DateTime date) {
-  final Jalali j = Jalali.fromDateTime(date);
+  final Jalali j = toJalali(date);
   return toPersianDigits('${j.day} ${jalaliMonthNames[j.month - 1]} ${j.year}');
 }
 

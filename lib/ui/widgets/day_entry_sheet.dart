@@ -5,7 +5,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/format.dart';
 import '../../core/labels.dart';
 import '../../models/app_settings.dart';
-import '../../models/jalali_month.dart';
 import '../../models/mission.dart';
 import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
@@ -202,7 +201,6 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   @override
   Widget build(BuildContext context) {
     final AppPalette palette = context.palette;
-    final JalaliMonth month = ref.watch(selectedMonthProvider);
     final List<Mission> missions =
         ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
     final AppSettings settings = ref.watch(settingsProvider);
@@ -249,7 +247,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                               ),
                             ),
                             Text(
-                              '${formatWeekday(widget.date)} • ${month.label}',
+                              '${formatWeekday(widget.date)} • ${formatDate(widget.date)}',
                               style: TextStyle(
                                 fontSize: 12,
                                 color: palette.textMuted,
