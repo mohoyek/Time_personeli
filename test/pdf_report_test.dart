@@ -220,4 +220,69 @@ void main() {
     expect(content.earnings.title, 'حقوق و مزایا');
     expect(content.deductions.title, 'کسورات');
   });
+
+  test('payslip merges month benefits and deductions into the main tables',
+      () {
+    final PdfReportData reportData = data(
+      mission: true,
+      overtimeMode: 'fixed_hourly',
+      adjustments: <MonthlyAdjustment>[
+        MonthlyAdjustment(
+          yearMonth: month.key,
+          kind: AdjustmentKind.benefit,
+          name: 'پاداش',
+          amountRial: 5000000,
+          insurable: true,
+          taxable: true,
+          createdAt: 0,
+        ),
+        MonthlyAdjustment(
+          yearMonth: month.key,
+          kind: AdjustmentKind.deduction,
+          name: 'وام',
+          amountRial: 2000000,
+          insurable: false,
+          taxable: false,
+          createdAt: 0,
+        ),
+      ],
+    );
+    final PayslipReportContent content = buildPayslipReportContent(reportData);
+    final PayrollResult result = reportData.result;
+    final List<String> earningLabels =
+        content.earnings.lines.map((PayrollLine line) => line.label).toList();
+    final List<String> deductionLabels =
+        content.deductions.lines.map((PayrollLine line) => line.label).toList();
+
+    // Every component has its own row, including marriage, fixed benefits,
+    // custom benefits, overtime, mission, insurance, tax and custom deductions.
+    expect(earningLabels, contains('حق تاهل'));
+    expect(earningLabels, contains('حق مسکن ویژه'));
+    expect(earningLabels, contains('پاداش'));
+    expect(earningLabels, contains('اضافه‌کاری'));
+    expect(earningLabels, contains('کمک‌هزینه ماموریت'));
+    expect(deductionLabels, contains('بیمه تامین اجتماعی (سهم کارگر)'));
+    expect(deductionLabels, contains('مالیات بر درآمد'));
+    expect(deductionLabels, contains('وام'));
+
+    // Displayed rows sum exactly to the displayed totals.
+    final int earningsSum = content.earnings.lines.fold<int>(
+        0, (int sum, PayrollLine line) => sum + line.amountRial);
+    final int deductionsSum = content.deductions.lines.fold<int>(
+        0, (int sum, PayrollLine line) => sum + line.amountRial);
+    expect(earningsSum, content.earnings.totalRial);
+    expect(earningsSum, result.grossEarningsRial);
+    expect(deductionsSum, content.deductions.totalRial);
+    expect(deductionsSum, result.totalDeductionsRial);
+    expect(result.earningLinesTotalRial, result.grossEarningsRial);
+    expect(result.deductionLinesTotalRial, result.totalDeductionsRial);
+
+    // Net pay is exactly gross minus deductions to the rial.
+    expect(
+      content.netPayRial,
+      content.earnings.totalRial - content.deductions.totalRial,
+    );
+    expect(result.netPayRial,
+        result.grossEarningsRial - result.totalDeductionsRial);
+  });
 }

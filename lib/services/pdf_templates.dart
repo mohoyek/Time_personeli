@@ -175,8 +175,6 @@ class PayslipReportContent {
     required this.overtimeBasisLine,
     required this.earnings,
     required this.deductions,
-    required this.monthEarnings,
-    required this.monthDeductions,
     required this.netPayRial,
     required this.identityLine,
     required this.footerNote,
@@ -188,8 +186,6 @@ class PayslipReportContent {
   final String? overtimeBasisLine;
   final PdfAmountSection earnings;
   final PdfAmountSection deductions;
-  final PdfAmountSection? monthEarnings;
-  final PdfAmountSection? monthDeductions;
   final int netPayRial;
   final String identityLine;
   final String footerNote;
@@ -246,24 +242,6 @@ List<PdfSummaryItem> _summaryItems(PayrollResult result) => <PdfSummaryItem>[
       PdfSummaryItem('شب‌کاری', formatHours(result.nightHours)),
       PdfSummaryItem('ماموریت', '${toPersianDigits(result.missionDays)} روز'),
     ];
-
-PdfAmountSection? _monthSection(
-  String title,
-  String totalLabel,
-  List<PayrollLine> lines,
-) {
-  if (lines.isEmpty) return null;
-  final int total = lines.fold<int>(
-    0,
-    (int sum, PayrollLine line) => sum + line.amountRial,
-  );
-  return PdfAmountSection(
-    title: title,
-    lines: lines,
-    totalLabel: totalLabel,
-    totalRial: total,
-  );
-}
 
 /// Builds the attendance report content. No monetary value is read or added.
 AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
@@ -345,25 +323,15 @@ PayslipReportContent buildPayslipReportContent(PdfReportData data) {
     overtimeBasisLine: overtimeBasisLine,
     earnings: PdfAmountSection(
       title: 'حقوق و مزایا',
-      lines: result.regularEarningLines,
+      lines: result.earningLines,
       totalLabel: 'جمع حقوق و مزایا',
       totalRial: result.grossEarningsRial,
     ),
     deductions: PdfAmountSection(
       title: 'کسورات',
-      lines: result.regularDeductionLines,
+      lines: result.deductionLines,
       totalLabel: 'جمع کسورات',
       totalRial: result.totalDeductionsRial,
-    ),
-    monthEarnings: _monthSection(
-      'مزایای ماه',
-      'جمع مزایای ماه',
-      result.monthEarningLines,
-    ),
-    monthDeductions: _monthSection(
-      'کسورات ماه',
-      'جمع کسورات ماه',
-      result.monthDeductionLines,
     ),
     netPayRial: result.netPayRial,
     identityLine: identityParts.join(' • '),
@@ -468,14 +436,6 @@ class PayslipTemplate extends PdfReportTemplate {
           _amountTable(content.earnings, theme),
           pw.SizedBox(height: 12),
           _amountTable(content.deductions, theme),
-          if (content.monthEarnings != null) ...<pw.Widget>[
-            pw.SizedBox(height: 12),
-            _amountTable(content.monthEarnings!, theme),
-          ],
-          if (content.monthDeductions != null) ...<pw.Widget>[
-            pw.SizedBox(height: 12),
-            _amountTable(content.monthDeductions!, theme),
-          ],
           pw.SizedBox(height: 12),
           _netBox(content.netPayRial, theme),
           pw.SizedBox(height: 22),

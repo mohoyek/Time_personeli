@@ -906,6 +906,67 @@ void main() {
     );
   });
 
+  test('displayed lines, totals and net agree with benefit, deduction, mission and overtime mode', () {
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: <WorkDay>[day(0, regular: 8, overtimeMinutes: 140)],
+      missions: <Mission>[
+        Mission(
+          startDate: days[5],
+          endDate: days[5],
+          destination: 'شیراز',
+          createdAt: DateTime(2025, 1, 1),
+        ),
+      ],
+      overtimeMode: 'fixed_hourly',
+      fixedOvertimeHourlyRate: 100000,
+      adjustments: <MonthlyAdjustment>[
+        benefit('پاداش', 5000000),
+        deduction('وام', 2000000),
+      ],
+    );
+
+    expect(result.overtimeMode, 'fixed_hourly');
+    expect(result.overtimePayRial, 233333);
+    expect(result.missionPayRial, 3000000);
+    expect(result.customDeductionsRial, 2000000);
+    expect(
+      result.earningLines.any((PayrollLine line) =>
+          line.label == 'پاداش' && line.amountRial == 5000000),
+      isTrue,
+    );
+    expect(
+      result.earningLines.any((PayrollLine line) =>
+          line.label == 'اضافه‌کاری' && line.amountRial == 233333),
+      isTrue,
+    );
+    expect(
+      result.earningLines.any((PayrollLine line) =>
+          line.label == 'کمک‌هزینه ماموریت' && line.amountRial == 3000000),
+      isTrue,
+    );
+    expect(
+      result.deductionLines.any((PayrollLine line) =>
+          line.label == 'وام' && line.amountRial == 2000000),
+      isTrue,
+    );
+
+    final int earningsSum = result.earningLines.fold<int>(
+        0, (int sum, PayrollLine line) => sum + line.amountRial);
+    final int deductionsSum = result.deductionLines.fold<int>(
+        0, (int sum, PayrollLine line) => sum + line.amountRial);
+    expect(earningsSum, result.earningLinesTotalRial);
+    expect(earningsSum, result.grossEarningsRial);
+    expect(deductionsSum, result.deductionLinesTotalRial);
+    expect(deductionsSum, result.totalDeductionsRial);
+    expect(result.netPayRial,
+        result.grossEarningsRial - result.totalDeductionsRial);
+    // 151,000,000 base package + 233,333 overtime + 3,000,000 mission + 5,000,000 benefit.
+    expect(result.grossEarningsRial, 159233333);
+  });
+
   test('adjustments survive a snapshot round trip and old snapshots are empty',
       () {
     final List<MonthlyAdjustment> adjustments = <MonthlyAdjustment>[

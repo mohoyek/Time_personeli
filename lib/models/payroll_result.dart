@@ -201,7 +201,7 @@ class PayrollResult {
   }
 
   /// Marriage allowance, fixed benefits and custom benefits of this month.
-  /// The PDF «مزایای ماه» section and the Excel rows use this list.
+  /// The payslip earnings table and the Excel rows use this list.
   List<PayrollLine> get monthEarningLines => <PayrollLine>[
         if (marriageAllowanceRial > 0)
           PayrollLine(
@@ -212,12 +212,12 @@ class PayrollResult {
         ..._customBenefitLines,
       ];
 
-  /// Custom deductions of this month (PDF «کسورات ماه» section).
+  /// Custom deductions of this month (merged into the payslip deductions).
   List<PayrollLine> get monthDeductionLines => _customDeductionLines;
 
   /// Rule-based earnings of the month, without the month benefits (marriage,
-  /// fixed benefits, custom benefits). The PDF «حقوق و مزایا» table uses this
-  /// list; the benefits go to the «مزایای ماه» section.
+  /// fixed benefits, custom benefits). Use [earningLines] for the full list
+  /// shown in the payslip.
   List<PayrollLine> get regularEarningLines => <PayrollLine>[
         PayrollLine(
             key: 'base', label: 'حقوق پایه', amountRial: baseSalaryRial),
@@ -257,14 +257,15 @@ class PayrollResult {
               key: 'other', label: 'سایر مزایا', amountRial: otherEarningsRial),
       ];
 
-  /// Full earnings list shown in the app: rule earnings plus month benefits.
+  /// Full earnings list shown in the app and payslip: rule earnings plus
+  /// marriage allowance, fixed benefits and custom benefits.
   List<PayrollLine> get earningLines => <PayrollLine>[
         ...regularEarningLines,
         ...monthEarningLines,
       ];
 
-  /// Rule-based deductions, without the custom monthly deductions. The PDF
-  /// «کسورات» table uses this list; custom deductions go to «کسورات ماه».
+  /// Rule-based deductions, without the custom monthly deductions. Use
+  /// [deductionLines] for the full list shown in the payslip.
   List<PayrollLine> get regularDeductionLines => <PayrollLine>[
         if (insuranceEmployeeRial > 0)
           PayrollLine(
@@ -286,11 +287,26 @@ class PayrollResult {
               amountRial: otherDeductionsRial),
       ];
 
-  /// Full deduction list shown in the app: rule deductions plus custom ones.
+  /// Full deduction list shown in the app and payslip: rule deductions plus
+  /// custom monthly deductions.
   List<PayrollLine> get deductionLines => <PayrollLine>[
         ...regularDeductionLines,
         ...monthDeductionLines,
       ];
+
+  /// Sum of the displayed earning lines. For a calculated result this equals
+  /// [grossEarningsRial]; tests pin that invariant.
+  int get earningLinesTotalRial => earningLines.fold<int>(
+        0,
+        (int sum, PayrollLine line) => sum + line.amountRial,
+      );
+
+  /// Sum of the displayed deduction lines. For a calculated result this
+  /// equals [totalDeductionsRial]; tests pin that invariant.
+  int get deductionLinesTotalRial => deductionLines.fold<int>(
+        0,
+        (int sum, PayrollLine line) => sum + line.amountRial,
+      );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'monthKey': monthKey,
