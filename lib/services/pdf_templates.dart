@@ -10,6 +10,7 @@ import '../models/mission.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import 'attendance_service.dart';
+import 'pdf_text_shaper.dart';
 
 /// Everything a PDF template may show. Passing the saved snapshot here (not a
 /// fresh calculation) is what makes reprints identical.
@@ -377,11 +378,11 @@ class AttendanceReportTemplate extends PdfReportTemplate {
           pw.SizedBox(height: 10),
           _summaryStrip(content.summary, theme),
           pw.SizedBox(height: 14),
-          pw.Text('کارکرد ماه', style: theme.sectionStyle),
+          _text('کارکرد ماه', style: theme.sectionStyle),
           pw.SizedBox(height: 6),
           _dailyTable(content, theme, context),
           pw.SizedBox(height: 8),
-          pw.Text(content.totalsLine, style: theme.smallStyle),
+          _text(content.totalsLine, style: theme.smallStyle),
         ],
       ),
     );
@@ -427,10 +428,10 @@ class PayslipTemplate extends PdfReportTemplate {
           pw.SizedBox(height: 10),
           _summaryStrip(content.summary, theme),
           pw.SizedBox(height: 6),
-          pw.Text(content.overtimeModeLine, style: theme.smallStyle),
+          _text(content.overtimeModeLine, style: theme.smallStyle),
           if (content.overtimeBasisLine != null) ...<pw.Widget>[
             pw.SizedBox(height: 4),
-            pw.Text(content.overtimeBasisLine!, style: theme.smallStyle),
+            _text(content.overtimeBasisLine!, style: theme.smallStyle),
           ],
           pw.SizedBox(height: 14),
           _amountTable(content.earnings, theme),
@@ -447,6 +448,19 @@ class PayslipTemplate extends PdfReportTemplate {
   }
 }
 
+/// One PDF text run: shapes Persian/Arabic letters and forces RTL bidi.
+pw.Text _text(
+  String text, {
+  pw.TextStyle? style,
+  pw.TextAlign? textAlign,
+}) =>
+    pw.Text(
+      shapePdfText(text),
+      style: style,
+      textAlign: textAlign,
+      textDirection: pw.TextDirection.rtl,
+    );
+
 pw.Widget _header(PdfReportHeaderData header, PdfTheme theme) {
   return pw.Container(
     padding: const pw.EdgeInsets.only(bottom: 8),
@@ -462,9 +476,9 @@ pw.Widget _header(PdfReportHeaderData header, PdfTheme theme) {
           child: pw.Column(
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: <pw.Widget>[
-              pw.Text(header.personName, style: theme.titleStyle),
+              _text(header.personName, style: theme.titleStyle),
               pw.SizedBox(height: 2),
-              pw.Text(
+              _text(
                 <String>[
                   if (header.jobTitle.isNotEmpty) header.jobTitle,
                   if (header.company.isNotEmpty) header.company,
@@ -477,11 +491,11 @@ pw.Widget _header(PdfReportHeaderData header, PdfTheme theme) {
         pw.Column(
           crossAxisAlignment: pw.CrossAxisAlignment.end,
           children: <pw.Widget>[
-            pw.Text(header.title, style: theme.bodyStyle),
+            _text(header.title, style: theme.bodyStyle),
             pw.SizedBox(height: 2),
-            pw.Text(header.monthLabel, style: theme.sectionStyle),
+            _text(header.monthLabel, style: theme.sectionStyle),
             pw.SizedBox(height: 2),
-            pw.Text(
+            _text(
               'تاریخ تهیه: ${header.generatedOn}',
               style: theme.smallStyle,
             ),
@@ -514,12 +528,12 @@ pw.Widget _footer({
             crossAxisAlignment: pw.CrossAxisAlignment.start,
             children: <pw.Widget>[
               if (identityLine.isNotEmpty)
-                pw.Text(identityLine, style: theme.smallStyle),
-              pw.Text(footerNote, style: theme.smallStyle),
+                _text(identityLine, style: theme.smallStyle),
+              _text(footerNote, style: theme.smallStyle),
             ],
           ),
         ),
-        pw.Text(
+        _text(
           'صفحه ${toPersianDigits(pageNumber)}'
           ' از ${toPersianDigits(pagesCount)}',
           style: theme.smallStyle,
@@ -542,9 +556,9 @@ pw.Widget _summaryStrip(List<PdfSummaryItem> items, PdfTheme theme) {
           .map(
             (PdfSummaryItem item) => pw.Column(
               children: <pw.Widget>[
-                pw.Text(item.value, style: theme.sectionStyle),
+                _text(item.value, style: theme.sectionStyle),
                 pw.SizedBox(height: 2),
-                pw.Text(item.label, style: theme.smallStyle),
+                _text(item.label, style: theme.smallStyle),
               ],
             ),
           )
@@ -559,15 +573,20 @@ pw.Widget _dailyTable(
   pw.Context context,
 ) {
   if (content.dailyRows.isEmpty) {
-    return pw.Text(
+    return _text(
       'برای این ماه کارکردی ثبت نشده است.',
       style: theme.smallStyle,
     );
   }
   return pw.TableHelper.fromTextArray(
     context: context,
-    headers: content.dailyHeaders,
-    data: content.dailyRows,
+    headers: content.dailyHeaders
+        .map(shapePdfText)
+        .toList(growable: false),
+    data: content.dailyRows
+        .map((List<String> row) =>
+            row.map(shapePdfText).toList(growable: false))
+        .toList(growable: false),
     headerStyle: pw.TextStyle(font: theme.bold, fontSize: 8.5),
     cellStyle: pw.TextStyle(font: theme.regular, fontSize: 8),
     headerDecoration: pw.BoxDecoration(color: theme.accent),
@@ -594,7 +613,7 @@ pw.Widget _amountTable(PdfAmountSection section, PdfTheme theme) {
           width: double.infinity,
           padding: const pw.EdgeInsets.symmetric(vertical: 5, horizontal: 8),
           decoration: pw.BoxDecoration(color: theme.accent),
-          child: pw.Text(section.title, style: theme.sectionStyle),
+          child: _text(section.title, style: theme.sectionStyle),
         ),
         ...section.lines.map(
           (PayrollLine line) => pw.Container(
@@ -603,8 +622,8 @@ pw.Widget _amountTable(PdfAmountSection section, PdfTheme theme) {
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: <pw.Widget>[
-                pw.Text(line.label, style: theme.bodyStyle),
-                pw.Text(formatNumber(line.amountRial), style: theme.bodyStyle),
+                _text(line.label, style: theme.bodyStyle),
+                _text(formatNumber(line.amountRial), style: theme.bodyStyle),
               ],
             ),
           ),
@@ -619,11 +638,11 @@ pw.Widget _amountTable(PdfAmountSection section, PdfTheme theme) {
           child: pw.Row(
             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
             children: <pw.Widget>[
-              pw.Text(
+              _text(
                 section.totalLabel,
                 style: pw.TextStyle(font: theme.bold, fontSize: 10),
               ),
-              pw.Text(
+              _text(
                 formatNumber(section.totalRial),
                 style: pw.TextStyle(font: theme.bold, fontSize: 10),
               ),
@@ -645,7 +664,7 @@ pw.Widget _netBox(int netPayRial, PdfTheme theme) {
     child: pw.Row(
       mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
       children: <pw.Widget>[
-        pw.Text(
+        _text(
           'خالص پرداختی',
           style: pw.TextStyle(
             font: theme.bold,
@@ -653,7 +672,7 @@ pw.Widget _netBox(int netPayRial, PdfTheme theme) {
             color: PdfColors.white,
           ),
         ),
-        pw.Text(
+        _text(
           '${formatNumber(netPayRial)} ریال',
           style: pw.TextStyle(
             font: theme.bold,
@@ -670,7 +689,7 @@ pw.Widget _signatures(PdfTheme theme) {
   pw.Widget box(String title) => pw.Expanded(
         child: pw.Column(
           children: <pw.Widget>[
-            pw.Text(title, style: theme.smallStyle),
+            _text(title, style: theme.smallStyle),
             pw.SizedBox(height: 34),
             pw.Container(
               width: double.infinity,
