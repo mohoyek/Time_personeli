@@ -48,6 +48,10 @@ class PayrollResult {
     this.overtimeBasis = 'daily',
     this.overtimeMode = 'law',
     this.fixedOvertimeHourlyRateRial = 0,
+    this.isMarried = false,
+    this.marriageAllowanceRial = 0,
+    this.marriageAllowanceInsurable = false,
+    this.marriageAllowanceTaxable = false,
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -102,6 +106,14 @@ class PayrollResult {
 
   /// Fixed rial per overtime hour used when [overtimeMode] is 'fixed_hourly'.
   final int fixedOvertimeHourlyRateRial;
+
+  /// Whether the «متأهل» setting was on when the month was calculated.
+  final bool isMarried;
+
+  /// Applied marriage allowance in rial (0 when not married or amount is 0).
+  final int marriageAllowanceRial;
+  final bool marriageAllowanceInsurable;
+  final bool marriageAllowanceTaxable;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -156,6 +168,11 @@ class PayrollResult {
         if (foodAllowanceRial > 0)
           PayrollLine(
               key: 'food', label: 'بن خواربار', amountRial: foodAllowanceRial),
+        if (marriageAllowanceRial > 0)
+          PayrollLine(
+              key: 'marriage',
+              label: 'حق تاهل',
+              amountRial: marriageAllowanceRial),
         if (overtimePayRial > 0)
           PayrollLine(
               key: 'overtime',
@@ -216,6 +233,10 @@ class PayrollResult {
         'overtimeBasis': overtimeBasis,
         'overtime_mode': overtimeMode,
         'fixed_overtime_hourly_rate': fixedOvertimeHourlyRateRial,
+        'is_married': isMarried,
+        'marriage_allowance': marriageAllowanceRial,
+        'marriage_allowance_insurable': marriageAllowanceInsurable,
+        'marriage_allowance_taxable': marriageAllowanceTaxable,
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -273,6 +294,12 @@ class PayrollResult {
       overtimeBasis: (json['overtimeBasis'] as String?) ?? 'daily',
       overtimeMode: (json['overtime_mode'] as String?) ?? 'law',
       fixedOvertimeHourlyRateRial: i('fixed_overtime_hourly_rate'),
+      isMarried: (json['is_married'] as bool?) ?? false,
+      marriageAllowanceRial: i('marriage_allowance'),
+      marriageAllowanceInsurable:
+          (json['marriage_allowance_insurable'] as bool?) ?? false,
+      marriageAllowanceTaxable:
+          (json['marriage_allowance_taxable'] as bool?) ?? false,
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

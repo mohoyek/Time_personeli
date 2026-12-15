@@ -193,6 +193,8 @@ class RulesScreen extends ConsumerWidget {
                     formatRial(p.taxExemptionMonthlyRial)),
                 _row('ماموریت روزانه',
                     formatRial(p.missionAllowancePerDayRial)),
+                if (p.marriageAllowanceRial > 0)
+                  _row('حق تاهل', formatRial(p.marriageAllowanceRial)),
                 _row('مرخصی سالانه',
                     '${toPersianDigits(p.paidLeaveDaysPerYear)} روز'),
                 _row('سابقه', '${toPersianDigits(p.seniorityYears)} سال'),
@@ -381,10 +383,13 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
       <String, TextEditingController>{};
   final TextEditingController _label = TextEditingController();
   final TextEditingController _note = TextEditingController();
+  final TextEditingController _marriageAmount = TextEditingController();
 
   late LawParameters _parameters;
   late List<TaxBracket> _brackets;
   late DateTime _effectiveFrom;
+  bool _marriageInsurable = true;
+  bool _marriageTaxable = true;
   bool _saving = false;
 
   @override
@@ -399,6 +404,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
             ? 'قوانین ${JalaliMonth.current().year}'
             : '${seed.label} (ویرایش)');
     _note.text = widget.editing?.note ?? '';
+    _marriageAmount.text = formatNumber(_parameters.marriageAllowanceRial);
+    _marriageInsurable = _parameters.marriageAllowanceInsurable;
+    _marriageTaxable = _parameters.marriageAllowanceTaxable;
     for (final ParamField field in LawParameters.editableFields) {
       _controllers[field.key] = TextEditingController(
         text: _fieldText(field, _parameters.readScalar(field.key)),
@@ -413,6 +421,7 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     }
     _label.dispose();
     _note.dispose();
+    _marriageAmount.dispose();
     super.dispose();
   }
 
@@ -449,6 +458,12 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
       params = params.withScalar(field.key, value);
     }
     params = params.copyWith(taxBrackets: List<TaxBracket>.from(_brackets));
+    params = params.copyWith(
+      marriageAllowanceRial:
+          parseInteger(_marriageAmount.text).clamp(0, 1000000000000),
+      marriageAllowanceInsurable: _marriageInsurable,
+      marriageAllowanceTaxable: _marriageTaxable,
+    );
 
     final List<String> errors = params.validate();
     if (_label.text.trim().isEmpty) errors.add('نام نسخه را وارد کنید.');
@@ -536,6 +551,42 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
             ),
             const SizedBox(height: 8),
             ...LawParameters.editableFields.map(_fieldWidget),
+            const SizedBox(height: 10),
+            const Text(
+              'حق تاهل',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: _marriageAmount,
+              keyboardType: TextInputType.number,
+              inputFormatters: const <TextInputFormatter>[
+                ThousandsInputFormatter(),
+              ],
+              decoration: const InputDecoration(
+                labelText: 'مبلغ حق تاهل',
+                suffixText: 'ریال',
+                helperText: 'فقط وقتی در تنظیمات «متأهل» روشن باشد پرداخت می‌شود',
+              ),
+            ),
+            CheckboxListTile(
+              value: _marriageInsurable,
+              onChanged: (bool? value) =>
+                  setState(() => _marriageInsurable = value ?? false),
+              title: const Text('مشمول بیمه', style: TextStyle(fontSize: 12)),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+            CheckboxListTile(
+              value: _marriageTaxable,
+              onChanged: (bool? value) =>
+                  setState(() => _marriageTaxable = value ?? false),
+              title: const Text('مشمول مالیات', style: TextStyle(fontSize: 12)),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
             const SizedBox(height: 10),
             Card(
               child: Column(

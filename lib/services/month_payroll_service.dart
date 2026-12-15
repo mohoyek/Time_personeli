@@ -74,6 +74,7 @@ class MonthPayrollService {
       overtimeBasis: settings.overtimeBasis.name,
       overtimeMode: settings.overtimeMode.value,
       fixedOvertimeHourlyRate: settings.fixedOvertimeHourlyRate,
+      isMarried: settings.isMarried,
     );
   }
 

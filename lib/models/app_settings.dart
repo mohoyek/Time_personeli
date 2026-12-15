@@ -28,6 +28,7 @@ class AppSettings {
     this.overtimeBasis = OvertimeBasis.daily,
     this.overtimeMode = OvertimeMode.law,
     this.fixedOvertimeHourlyRate = 0,
+    this.isMarried = false,
   });
 
   /// 8 hours.
@@ -71,6 +72,9 @@ class AppSettings {
   /// Rial per overtime hour, used when [overtimeMode] is `fixedHourly`.
   final int fixedOvertimeHourlyRate;
 
+  /// When true, the marriage allowance from the rules is added to gross pay.
+  final bool isMarried;
+
   String get displayName => fullName.trim().isEmpty ? 'نام کاربر' : fullName;
 
   bool get usesAttendance => workEntryMode == WorkEntryMode.attendance;
@@ -96,6 +100,7 @@ class AppSettings {
     OvertimeBasis? overtimeBasis,
     OvertimeMode? overtimeMode,
     int? fixedOvertimeHourlyRate,
+    bool? isMarried,
   }) =>
       AppSettings(
         fullName: fullName ?? this.fullName,
@@ -122,6 +127,7 @@ class AppSettings {
         overtimeMode: overtimeMode ?? this.overtimeMode,
         fixedOvertimeHourlyRate:
             fixedOvertimeHourlyRate ?? this.fixedOvertimeHourlyRate,
+        isMarried: isMarried ?? this.isMarried,
       );
 
   Map<String, String> toKeyValue() => <String, String>{
@@ -145,6 +151,7 @@ class AppSettings {
         'overtime_basis': overtimeBasis.name,
         'overtime_mode': overtimeMode.value,
         'fixed_overtime_hourly_rate': fixedOvertimeHourlyRate.toString(),
+        'is_married': isMarried ? '1' : '0',
       };
 
   factory AppSettings.fromKeyValue(Map<String, String> map) => AppSettings(
@@ -175,6 +182,7 @@ class AppSettings {
         overtimeMode: OvertimeMode.fromValue(map['overtime_mode']),
         fixedOvertimeHourlyRate:
             _parseInt(map['fixed_overtime_hourly_rate'], 0),
+        isMarried: (map['is_married'] ?? '0') == '1',
       );
 
   static int _parseInt(String? value, int fallback) {
@@ -224,6 +232,7 @@ class AppSettings {
         'overtimeBasis': overtimeBasis.name,
         'overtimeMode': overtimeMode.value,
         'fixedOvertimeHourlyRate': fixedOvertimeHourlyRate,
+        'isMarried': isMarried,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -251,6 +260,7 @@ class AppSettings {
         overtimeMode: OvertimeMode.fromValue(json['overtimeMode'] as String?),
         fixedOvertimeHourlyRate:
             (json['fixedOvertimeHourlyRate'] as num?)?.toInt() ?? 0,
+        isMarried: (json['isMarried'] as bool?) ?? false,
       );
 
   String encode() => jsonEncode(toJson());

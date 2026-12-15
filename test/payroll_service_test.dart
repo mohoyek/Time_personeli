@@ -378,6 +378,162 @@ void main() {
     expect(parsed.overtimeBasis, 'daily');
   });
 
+  test('marriage allowance is applied only when married and amount > 0', () {
+    final LawParameters params =
+        baseParameters().copyWith(marriageAllowanceRial: 10000000);
+    final PayrollResult married = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+    );
+    expect(married.isMarried, isTrue);
+    expect(married.marriageAllowanceRial, 10000000);
+    expect(married.marriageAllowanceInsurable, isTrue);
+    expect(married.marriageAllowanceTaxable, isTrue);
+    expect(married.grossEarningsRial, 161000000);
+    expect(
+      married.earningLines.any((PayrollLine line) =>
+          line.key == 'marriage' && line.amountRial == 10000000),
+      isTrue,
+    );
+
+    final PayrollResult unmarried = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: false,
+    );
+    expect(unmarried.marriageAllowanceRial, 0);
+    expect(unmarried.grossEarningsRial, 151000000);
+    expect(
+      unmarried.earningLines.any((PayrollLine line) => line.key == 'marriage'),
+      isFalse,
+    );
+
+    final PayrollResult zero = service.calculate(
+      month: month,
+      parameters: baseParameters(),
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+    );
+    expect(zero.marriageAllowanceRial, 0);
+    expect(zero.grossEarningsRial, 151000000);
+  });
+
+  test('non-insurable marriage allowance stays out of the insurance base', () {
+    final LawParameters params = baseParameters().copyWith(
+      marriageAllowanceRial: 10000000,
+      marriageAllowanceInsurable: false,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+    );
+
+    expect(result.grossEarningsRial, 161000000);
+    expect(result.insuranceBaseRial, 151000000);
+    expect(result.insuranceEmployeeRial, (151000000 * 0.07).round());
+  });
+
+  test('non-taxable marriage allowance stays out of the tax base', () {
+    final LawParameters taxable = baseParameters()
+        .copyWith(marriageAllowanceRial: 10000000);
+    final LawParameters exempt = taxable.copyWith(
+      marriageAllowanceTaxable: false,
+    );
+    final PayrollResult withTax = service.calculate(
+      month: month,
+      parameters: taxable,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+    );
+    final PayrollResult noTax = service.calculate(
+      month: month,
+      parameters: exempt,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+    );
+
+    expect(noTax.grossEarningsRial, withTax.grossEarningsRial);
+    expect(noTax.insuranceEmployeeRial, withTax.insuranceEmployeeRial);
+    expect(withTax.taxableIncomeRial - noTax.taxableIncomeRial, 10000000);
+    expect(noTax.taxRial, lessThan(withTax.taxRial));
+  });
+
+  test('marriage snapshot keeps its numbers after a settings change', () {
+    final LawParameters params = baseParameters().copyWith(
+      marriageAllowanceRial: 10000000,
+      marriageAllowanceInsurable: false,
+      marriageAllowanceTaxable: false,
+    );
+    final PayrollResult result = service.calculate(
+      month: month,
+      parameters: params,
+      ruleVersionLabel: 'test',
+      workDays: const <WorkDay>[],
+      missions: const <Mission>[],
+      isMarried: true,
+      computedAt: DateTime(2025, 1, 1),
+    );
+    final MonthlyCalc saved = MonthlyCalc(
+      monthKey: month.key,
+      monthStart: month.firstDay,
+      lawVersionId: 1,
+      lawVersionLabel: 'test',
+      parameters: params,
+      result: result,
+      computedAt: result.computedAt,
+    );
+    final MonthlyCalc restored = MonthlyCalc.fromDbMap(saved.toDbMap());
+
+    expect(restored.parameters.marriageAllowanceRial, 10000000);
+    expect(restored.parameters.marriageAllowanceInsurable, isFalse);
+    expect(restored.parameters.marriageAllowanceTaxable, isFalse);
+    expect(restored.result.isMarried, isTrue);
+    expect(restored.result.marriageAllowanceRial, 10000000);
+    expect(restored.result.netPayRial, result.netPayRial);
+  });
+
+  test('old snapshot without marriage fields defaults to no allowance', () {
+    final Map<String, dynamic> oldJson = <String, dynamic>{
+      'monthKey': month.key,
+      'grossEarningsRial': 160000000,
+      'taxableIncomeRial': 140000000,
+      'netPayRial': 145000000,
+    };
+    final PayrollResult parsed = PayrollResult.fromJson(oldJson);
+    expect(parsed.isMarried, isFalse);
+    expect(parsed.marriageAllowanceRial, 0);
+    expect(parsed.grossEarningsRial, 160000000);
+    expect(parsed.netPayRial, 145000000);
+    expect(
+      parsed.earningLines.any((PayrollLine line) => line.key == 'marriage'),
+      isFalse,
+    );
+
+    final LawParameters oldParams = LawParameters.fromJson(
+      <String, dynamic>{'baseMonthlySalaryRial': 120000000},
+    );
+    expect(oldParams.marriageAllowanceRial, 0);
+    expect(oldParams.marriageAllowanceInsurable, isTrue);
+    expect(oldParams.marriageAllowanceTaxable, isTrue);
+  });
+
   test('payroll result survives a JSON round trip', () {
     final PayrollResult result = service.calculate(
       month: month,

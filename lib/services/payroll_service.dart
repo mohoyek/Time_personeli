@@ -48,6 +48,10 @@ class PayrollService {
     /// A saved month passes the values stored in its snapshot.
     String overtimeMode = 'law',
     int fixedOvertimeHourlyRate = 0,
+
+    /// «متأهل» setting. The allowance itself and its flags come from the rule
+    /// snapshot in [parameters].
+    bool isMarried = false,
   }) {
     final List<WorkDay> days = workDays
         .where((WorkDay d) => month.contains(d.date))
@@ -129,18 +133,26 @@ class PayrollService {
     final int holidayPay =
         (holidayRegularHours * hourlyRate * parameters.holidayExtraRate).round();
 
+    final int missionPayRounded = missionPay.round();
+    final int marriagePay = isMarried && parameters.marriageAllowanceRial > 0
+        ? parameters.marriageAllowanceRial
+        : 0;
+
     final int grossEarnings = baseSalary +
         seniorityPay +
         parameters.housingAllowanceRial +
         parameters.foodAllowanceRial +
+        marriagePay +
         overtimePay +
         nightShiftPay +
         holidayPay +
-        missionPay.round();
+        missionPayRounded;
 
     // --- Insurance -------------------------------------------------------
     // Mission allowance is not insurance-bearing by default.
-    final int rawInsuranceBase = grossEarnings - missionPay.round();
+    final int nonInsurableEarnings = missionPayRounded +
+        (parameters.marriageAllowanceInsurable ? 0 : marriagePay);
+    final int rawInsuranceBase = grossEarnings - nonInsurableEarnings;
     final int insuranceBase = parameters.insuranceCeilingRial > 0 &&
             rawInsuranceBase > parameters.insuranceCeilingRial
         ? parameters.insuranceCeilingRial
@@ -151,7 +163,10 @@ class PayrollService {
         (insuranceBase * parameters.employerInsuranceRate).round();
 
     // --- Tax -------------------------------------------------------------
-    final int taxableBeforeExemption = grossEarnings - insuranceEmployee;
+    final int nonTaxableEarnings =
+        parameters.marriageAllowanceTaxable ? 0 : marriagePay;
+    final int taxableBeforeExemption =
+        grossEarnings - nonTaxableEarnings - insuranceEmployee;
     final int taxable = (taxableBeforeExemption -
             parameters.taxExemptionMonthlyRial) <
         0
@@ -185,6 +200,10 @@ class PayrollService {
           ? OvertimeMode.fixedHourly.value
           : OvertimeMode.law.value,
       fixedOvertimeHourlyRateRial: fixedOvertimeHourlyRate,
+      isMarried: isMarried,
+      marriageAllowanceRial: marriagePay,
+      marriageAllowanceInsurable: parameters.marriageAllowanceInsurable,
+      marriageAllowanceTaxable: parameters.marriageAllowanceTaxable,
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),
@@ -197,7 +216,7 @@ class PayrollService {
       overtimePayRial: overtimePay,
       nightShiftPayRial: nightShiftPay,
       holidayPayRial: holidayPay,
-      missionPayRial: missionPay.round(),
+      missionPayRial: missionPayRounded,
       otherEarningsRial: 0,
       grossEarningsRial: grossEarnings,
       insuranceEmployeeRial: insuranceEmployee,

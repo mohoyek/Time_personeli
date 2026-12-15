@@ -38,6 +38,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   WorkEntryMode _entryMode = WorkEntryMode.manual;
   OvertimeBasis _overtimeBasis = OvertimeBasis.daily;
   OvertimeMode _overtimeMode = OvertimeMode.law;
+  bool _isMarried = false;
 
   @override
   void initState() {
@@ -67,6 +68,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _entryMode = settings.workEntryMode;
       _overtimeBasis = settings.overtimeBasis;
       _overtimeMode = settings.overtimeMode;
+      _isMarried = settings.isMarried;
       _loading = false;
     });
   }
@@ -129,6 +131,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             overtimeMode: _overtimeMode,
             fixedOvertimeHourlyRate:
                 parseInteger(_fixedOvertimeRate.text).clamp(0, 1000000000),
+            isMarried: _isMarried,
           ),
         );
     if (!mounted) return;
@@ -170,7 +173,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   _field(_personnel, 'کد پرسنلی (اختیاری)'),
                   const SizedBox(height: 10),
                   _field(_insurance, 'شماره بیمه (اختیاری)'),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 6),
+                  SwitchListTile(
+                    value: _isMarried,
+                    onChanged: (bool value) =>
+                        setState(() => _isMarried = value),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      'متأهل',
+                      style: TextStyle(fontSize: 12.5),
+                    ),
+                    subtitle: const Text(
+                      'حق تاهل ثبت‌شده در قوانین به حقوق اضافه می‌شود.',
+                      style: TextStyle(fontSize: 10.5),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
                   const _SectionTitle('ظاهر برنامه'),
                   const SizedBox(height: 8),
                   Card(

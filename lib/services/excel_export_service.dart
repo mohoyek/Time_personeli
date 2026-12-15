@@ -170,6 +170,9 @@ class ExcelExportService {
     money('پایه سنوات', result?.seniorityPayRial);
     money('حق مسکن', result?.housingAllowanceRial);
     money('بن خواربار', result?.foodAllowanceRial);
+    if ((result?.marriageAllowanceRial ?? 0) > 0) {
+      money('حق تاهل', result?.marriageAllowanceRial);
+    }
     money('اضافه‌کاری', result?.overtimePayRial);
     money('شب‌کاری', result?.nightShiftPayRial);
     money('فوق‌العاده تعطیل', result?.holidayPayRial);

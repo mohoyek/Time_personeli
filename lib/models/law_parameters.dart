@@ -75,6 +75,9 @@ class LawParameters {
     required this.nightShiftEndHour,
     required this.paidLeaveDaysPerYear,
     required this.deductUnpaidLeave,
+    this.marriageAllowanceRial = 0,
+    this.marriageAllowanceInsurable = true,
+    this.marriageAllowanceTaxable = true,
   });
 
   // --- Earnings ---
@@ -107,6 +110,13 @@ class LawParameters {
   final int missionAllowancePerDayRial;
   final double paidLeaveDaysPerYear;
   final bool deductUnpaidLeave;
+
+  // --- Marriage allowance ---
+
+  /// Paid only when the «متأهل» setting is on. Default 0.
+  final int marriageAllowanceRial;
+  final bool marriageAllowanceInsurable;
+  final bool marriageAllowanceTaxable;
 
   /// Default starting values. These are placeholders based on the Iranian
   /// labour law structure; the owner must review them in the Rules screen.
@@ -286,6 +296,9 @@ class LawParameters {
     int? missionAllowancePerDayRial,
     double? paidLeaveDaysPerYear,
     bool? deductUnpaidLeave,
+    int? marriageAllowanceRial,
+    bool? marriageAllowanceInsurable,
+    bool? marriageAllowanceTaxable,
   }) =>
       LawParameters(
         baseMonthlySalaryRial:
@@ -316,6 +329,12 @@ class LawParameters {
         paidLeaveDaysPerYear:
             paidLeaveDaysPerYear ?? this.paidLeaveDaysPerYear,
         deductUnpaidLeave: deductUnpaidLeave ?? this.deductUnpaidLeave,
+        marriageAllowanceRial:
+            marriageAllowanceRial ?? this.marriageAllowanceRial,
+        marriageAllowanceInsurable:
+            marriageAllowanceInsurable ?? this.marriageAllowanceInsurable,
+        marriageAllowanceTaxable:
+            marriageAllowanceTaxable ?? this.marriageAllowanceTaxable,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -341,6 +360,9 @@ class LawParameters {
         'missionAllowancePerDayRial': missionAllowancePerDayRial,
         'paidLeaveDaysPerYear': paidLeaveDaysPerYear,
         'deductUnpaidLeave': deductUnpaidLeave,
+        'marriage_allowance': marriageAllowanceRial,
+        'marriage_allowance_insurable': marriageAllowanceInsurable,
+        'marriage_allowance_taxable': marriageAllowanceTaxable,
       };
 
   factory LawParameters.fromJson(Map<String, dynamic> json) {
@@ -399,6 +421,13 @@ class LawParameters {
           fallback.paidLeaveDaysPerYear,
       deductUnpaidLeave:
           json['deductUnpaidLeave'] as bool? ?? fallback.deductUnpaidLeave,
+      // New fields default to 0 / true, so an old snapshot adds no allowance.
+      marriageAllowanceRial:
+          (json['marriage_allowance'] as num?)?.round() ?? 0,
+      marriageAllowanceInsurable:
+          json['marriage_allowance_insurable'] as bool? ?? true,
+      marriageAllowanceTaxable:
+          json['marriage_allowance_taxable'] as bool? ?? true,
     );
   }
 
