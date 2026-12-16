@@ -12,6 +12,7 @@ import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
+import 'focus_ring.dart';
 import 'number_input_formatter.dart';
 
 /// Opens the daily entry bottom sheet.
@@ -296,16 +297,19 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  Tooltip(
-                    message: _previousDay == null
-                        ? 'روز قبل ثبت نشده است'
-                        : 'یادداشت روز قبل کپی نمی‌شود',
-                    child: OutlinedButton.icon(
-                      onPressed: _previousDay == null || _saving
-                          ? null
-                          : _copyFromPrevious,
-                      icon: const Icon(Icons.copy_all_outlined, size: 18),
-                      label: const Text('کپی از روز قبل'),
+                  AppFocusRing(
+                    borderRadius: 10,
+                    child: Tooltip(
+                      message: _previousDay == null
+                          ? 'روز قبل ثبت نشده است'
+                          : 'یادداشت روز قبل کپی نمی‌شود',
+                      child: OutlinedButton.icon(
+                        onPressed: _previousDay == null || _saving
+                            ? null
+                            : _copyFromPrevious,
+                        icon: const Icon(Icons.copy_all_outlined, size: 18),
+                        label: const Text('کپی از روز قبل'),
+                      ),
                     ),
                   ),
                   Padding(

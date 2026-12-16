@@ -7,6 +7,7 @@ import '../core/shortcuts.dart';
 import '../models/jalali_month.dart';
 import '../providers/app_providers.dart';
 import '../ui/widgets/day_entry_sheet.dart';
+import '../ui/widgets/focus_ring.dart';
 import '../ui/widgets/quick_settings_sheet.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/missions_screen.dart';
@@ -190,15 +191,21 @@ class _HomeShellState extends ConsumerState<HomeShell> {
   List<Widget> _appBarActions() {
     if (_index != 0) return const <Widget>[];
     return <Widget>[
-      IconButton(
-        tooltip: 'تنظیمات سریع',
-        onPressed: () => showQuickSettingsSheet(context),
-        icon: const Icon(Icons.tune),
+      AppFocusRing(
+        borderRadius: 22,
+        child: IconButton(
+          tooltip: 'تنظیمات سریع',
+          onPressed: () => showQuickSettingsSheet(context),
+          icon: const Icon(Icons.tune),
+        ),
       ),
-      IconButton(
-        tooltip: 'تنظیمات',
-        onPressed: _openSettings,
-        icon: const Icon(Icons.settings_outlined),
+      AppFocusRing(
+        borderRadius: 22,
+        child: IconButton(
+          tooltip: 'تنظیمات',
+          onPressed: _openSettings,
+          icon: const Icon(Icons.settings_outlined),
+        ),
       ),
     ];
   }

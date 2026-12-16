@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../core/shortcuts.dart';
 import '../theme.dart';
+import 'focus_ring.dart';
 
 Future<void> showKeyboardShortcutsDialog(BuildContext context) {
   return showDialog<void>(
@@ -70,9 +71,13 @@ class _KeyboardShortcutsDialog extends StatelessWidget {
         ),
       ),
       actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('بستن'),
+        AppFocusRing(
+          borderRadius: 10,
+          child: TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('بستن'),
+          ),
         ),
       ],
     );

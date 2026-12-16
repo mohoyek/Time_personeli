@@ -5,6 +5,7 @@ import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
+import 'focus_ring.dart';
 
 /// Opens the small «Quick settings» bottom sheet from the dashboard.
 Future<void> showQuickSettingsSheet(BuildContext context) {
@@ -57,19 +58,32 @@ class _QuickSettingsSheetState extends ConsumerState<QuickSettingsSheet> {
               children: <Widget>[
                 Icon(Icons.tune, size: 18, color: palette.primary),
                 const SizedBox(width: 8),
-                const Text(
+                Text(
                   'تنظیمات سریع',
-                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: palette.textPrimary,
+                  ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            SwitchListTile.adaptive(
-              contentPadding: EdgeInsets.zero,
-              title: const Text('متأهل', style: TextStyle(fontSize: 13)),
-              value: settings.isMarried,
-              onChanged: (bool value) =>
-                  _apply((AppSettings s) => s.copyWith(isMarried: value)),
+            AppFocusRing(
+              borderRadius: 10,
+              child: SwitchListTile.adaptive(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                title: Text(
+                  'متأهل',
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                value: settings.isMarried,
+                onChanged: (bool value) =>
+                    _apply((AppSettings s) => s.copyWith(isMarried: value)),
+              ),
             ),
             const SizedBox(height: 8),
             Text(
@@ -77,21 +91,24 @@ class _QuickSettingsSheetState extends ConsumerState<QuickSettingsSheet> {
               style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
             ),
             const SizedBox(height: 6),
-            SegmentedButton<WorkEntryMode>(
-              showSelectedIcon: false,
-              segments: const <ButtonSegment<WorkEntryMode>>[
-                ButtonSegment<WorkEntryMode>(
-                  value: WorkEntryMode.manual,
-                  label: Text('دستی'),
+            AppFocusRing(
+              borderRadius: 10,
+              child: SegmentedButton<WorkEntryMode>(
+                showSelectedIcon: false,
+                segments: const <ButtonSegment<WorkEntryMode>>[
+                  ButtonSegment<WorkEntryMode>(
+                    value: WorkEntryMode.manual,
+                    label: Text('دستی'),
+                  ),
+                  ButtonSegment<WorkEntryMode>(
+                    value: WorkEntryMode.attendance,
+                    label: Text('شناور'),
+                  ),
+                ],
+                selected: <WorkEntryMode>{settings.workEntryMode},
+                onSelectionChanged: (Set<WorkEntryMode> value) => _apply(
+                  (AppSettings s) => s.copyWith(workEntryMode: value.first),
                 ),
-                ButtonSegment<WorkEntryMode>(
-                  value: WorkEntryMode.attendance,
-                  label: Text('شناور'),
-                ),
-              ],
-              selected: <WorkEntryMode>{settings.workEntryMode},
-              onSelectionChanged: (Set<WorkEntryMode> value) => _apply(
-                (AppSettings s) => s.copyWith(workEntryMode: value.first),
               ),
             ),
             const SizedBox(height: 14),
@@ -100,21 +117,24 @@ class _QuickSettingsSheetState extends ConsumerState<QuickSettingsSheet> {
               style: TextStyle(fontSize: 11.5, color: palette.textSecondary),
             ),
             const SizedBox(height: 6),
-            SegmentedButton<OvertimeMode>(
-              showSelectedIcon: false,
-              segments: const <ButtonSegment<OvertimeMode>>[
-                ButtonSegment<OvertimeMode>(
-                  value: OvertimeMode.law,
-                  label: Text('قانون کار'),
+            AppFocusRing(
+              borderRadius: 10,
+              child: SegmentedButton<OvertimeMode>(
+                showSelectedIcon: false,
+                segments: const <ButtonSegment<OvertimeMode>>[
+                  ButtonSegment<OvertimeMode>(
+                    value: OvertimeMode.law,
+                    label: Text('قانون کار'),
+                  ),
+                  ButtonSegment<OvertimeMode>(
+                    value: OvertimeMode.fixedHourly,
+                    label: Text('ثابت ساعتی'),
+                  ),
+                ],
+                selected: <OvertimeMode>{settings.overtimeMode},
+                onSelectionChanged: (Set<OvertimeMode> value) => _apply(
+                  (AppSettings s) => s.copyWith(overtimeMode: value.first),
                 ),
-                ButtonSegment<OvertimeMode>(
-                  value: OvertimeMode.fixedHourly,
-                  label: Text('ثابت ساعتی'),
-                ),
-              ],
-              selected: <OvertimeMode>{settings.overtimeMode},
-              onSelectionChanged: (Set<OvertimeMode> value) => _apply(
-                (AppSettings s) => s.copyWith(overtimeMode: value.first),
               ),
             ),
             const SizedBox(height: 14),
@@ -122,7 +142,7 @@ class _QuickSettingsSheetState extends ConsumerState<QuickSettingsSheet> {
               'محاسبات ذخیره‌شده تغییر نمی‌کنند',
               style: TextStyle(
                 fontSize: 10.5,
-                color: palette.textMuted,
+                color: palette.textSecondary,
               ),
             ),
           ],

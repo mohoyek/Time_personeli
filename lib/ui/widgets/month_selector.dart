@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../models/jalali_month.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
+import 'focus_ring.dart';
 
 /// Month pager shared by the dashboard, work log, payroll and reports.
 class MonthSelector extends ConsumerWidget {
@@ -31,13 +32,16 @@ class MonthSelector extends ConsumerWidget {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: <Widget>[
-          IconButton(
-            tooltip: 'ماه قبل',
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              selectMonth(ref, month.previous);
-            },
-            icon: const Icon(Icons.chevron_right),
+          AppFocusRing(
+            borderRadius: 22,
+            child: IconButton(
+              tooltip: 'ماه قبل',
+              visualDensity: VisualDensity.compact,
+              onPressed: () {
+                selectMonth(ref, month.previous);
+              },
+              icon: const Icon(Icons.chevron_right),
+            ),
           ),
           Expanded(
             child: InkWell(
@@ -71,26 +75,32 @@ class MonthSelector extends ConsumerWidget {
               ),
             ),
           ),
-          IconButton(
-            tooltip: 'ماه بعد',
-            visualDensity: VisualDensity.compact,
-            onPressed: () {
-              selectMonth(ref, month.next);
-            },
-            icon: const Icon(Icons.chevron_left),
-          ),
-          Tooltip(
-            message: 'رفتن به ماه جاری',
-            child: TextButton(
-              style: TextButton.styleFrom(
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                visualDensity: VisualDensity.compact,
-              ),
+          AppFocusRing(
+            borderRadius: 22,
+            child: IconButton(
+              tooltip: 'ماه بعد',
+              visualDensity: VisualDensity.compact,
               onPressed: () {
-                selectMonth(ref, JalaliMonth.current());
+                selectMonth(ref, month.next);
               },
-              child: const Text('امروز', style: TextStyle(fontSize: 11.5)),
+              icon: const Icon(Icons.chevron_left),
+            ),
+          ),
+          AppFocusRing(
+            borderRadius: 10,
+            child: Tooltip(
+              message: 'رفتن به ماه جاری',
+              child: TextButton(
+                style: TextButton.styleFrom(
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: () {
+                  selectMonth(ref, JalaliMonth.current());
+                },
+                child: const Text('امروز', style: TextStyle(fontSize: 11.5)),
+              ),
             ),
           ),
         ],

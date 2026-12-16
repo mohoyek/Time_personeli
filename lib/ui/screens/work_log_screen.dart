@@ -11,6 +11,7 @@ import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
 import '../theme.dart';
 import '../widgets/day_entry_sheet.dart';
+import '../widgets/focus_ring.dart';
 import '../widgets/month_selector.dart';
 import '../widgets/page_body.dart';
 
@@ -150,7 +151,10 @@ class _WorkLogScreenState extends ConsumerState<WorkLogScreen> {
               onChanged: (_) => setState(() {}),
               style: TextStyle(color: palette.textPrimary, fontSize: 13),
               decoration: InputDecoration(
+                filled: true,
+                fillColor: palette.surfaceAlt,
                 hintText: 'جستجو: یادداشت، مقصد، مرخصی یا تاریخ روز...',
+                hintStyle: TextStyle(color: palette.textMuted, fontSize: 12),
                 prefixIcon: Icon(Icons.search, size: 18, color: palette.textMuted),
                 suffixIcon: _search.text.isEmpty
                     ? null
@@ -160,6 +164,10 @@ class _WorkLogScreenState extends ConsumerState<WorkLogScreen> {
                         icon: Icon(Icons.close, size: 18,
                             color: palette.textSecondary),
                       ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(10),
+                  borderSide: BorderSide(color: palette.primary, width: 2),
+                ),
               ),
             ),
           ],
@@ -227,7 +235,7 @@ class _WorkLogScreenState extends ConsumerState<WorkLogScreen> {
               const SizedBox(height: 8),
               Text(
                 'موردی پیدا نشد',
-                style: TextStyle(fontSize: 12.5, color: palette.textSecondary),
+                style: TextStyle(fontSize: 12.5, color: palette.textPrimary),
               ),
             ],
           ),
@@ -238,23 +246,30 @@ class _WorkLogScreenState extends ConsumerState<WorkLogScreen> {
       child: Column(
         children: <Widget>[
           for (int i = 0; i < matches.length; i++) ...<Widget>[
-            ListTile(
-              dense: true,
-              onTap: () => showDayEntrySheet(context, matches[i].date),
-              title: Text(
-                formatDateLong(matches[i].date),
-                style: const TextStyle(fontSize: 12.5),
-              ),
-              subtitle: Text(
-                _matchSubtitle(matches[i]),
-                style: TextStyle(fontSize: 10.5, color: palette.textMuted),
-              ),
-              trailing: Text(
-                matches[i].dayNumber.toString(),
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: palette.primary,
+            AppFocusRing(
+              borderRadius: 10,
+              padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+              child: ListTile(
+                dense: true,
+                onTap: () => showDayEntrySheet(context, matches[i].date),
+                title: Text(
+                  formatDateLong(matches[i].date),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: palette.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  _matchSubtitle(matches[i]),
+                  style: TextStyle(fontSize: 10.5, color: palette.textSecondary),
+                ),
+                trailing: Text(
+                  matches[i].dayNumber.toString(),
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: palette.primary,
+                  ),
                 ),
               ),
             ),
