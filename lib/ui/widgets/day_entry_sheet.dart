@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/format.dart';
 import '../../core/form_save_registry.dart';
 import '../../core/labels.dart';
+import '../../data/repository.dart';
 import '../../models/app_settings.dart';
 import '../../models/mission.dart';
 import '../../models/work_day.dart';
@@ -51,6 +52,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   bool _loading = true;
   bool _saving = false;
   bool _hadEntry = false;
+  WorkDay? _previousDay;
 
   @override
   void initState() {
@@ -71,12 +73,14 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   }
 
   Future<void> _load() async {
-    final WorkDay? day =
-        await ref.read(repositoryProvider).workDayOn(widget.date);
+    final Repository repository = ref.read(repositoryProvider);
+    final WorkDay? day = await repository.workDayOn(widget.date);
+    final WorkDay? previous = await repository.workDayBefore(widget.date);
     if (!mounted) return;
     setState(() {
       _loading = false;
       _hadEntry = day != null;
+      _previousDay = previous;
       if (day != null) {
         _regular.text = _hoursText(day.regularHours);
         _overtime.text = _minutesText(day.overtimeMinutes);
@@ -97,6 +101,28 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       value == 0 ? '' : formatNumber(value, decimals: 2);
 
   String _minutesText(int value) => value == 0 ? '' : formatNumber(value);
+
+  /// Fills the form from the previous day. The note is never copied and the
+  /// form is not saved until the user presses «ذخیره».
+  void _copyFromPrevious() {
+    final WorkDay? previous = _previousDay;
+    if (previous == null) return;
+    final bool attendanceMode = ref.read(settingsProvider).usesAttendance;
+    setState(() {
+      _regular.text = _hoursText(previous.regularHours);
+      _overtime.text = _minutesText(previous.overtimeMinutes);
+      _night.text = _hoursText(previous.nightHours);
+      _leave = previous.leaveType;
+      _missionId = previous.missionId;
+      if (attendanceMode) {
+        _clockIn = previous.clockInMinutes;
+        _clockOut = previous.clockOutMinutes;
+        _break.text = previous.breakMinutes == null
+            ? ''
+            : formatNumber(previous.breakMinutes!);
+      }
+    });
+  }
 
   Future<void> _persist(WorkDay day) async {
     setState(() => _saving = true);
@@ -206,7 +232,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   Widget build(BuildContext context) {
     final AppPalette palette = context.palette;
     final List<Mission> missions =
-        ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
+        ref.watch(missionsProvider).asData?.value ?? <Mission>[];
     final AppSettings settings = ref.watch(settingsProvider);
     final bool attendanceMode = settings.usesAttendance;
     final bool hasClock = _clockIn != null && _clockOut != null;
@@ -268,6 +294,31 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                               color: palette.danger),
                         ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  Tooltip(
+                    message: _previousDay == null
+                        ? 'روز قبل ثبت نشده است'
+                        : 'یادداشت روز قبل کپی نمی‌شود',
+                    child: OutlinedButton.icon(
+                      onPressed: _previousDay == null || _saving
+                          ? null
+                          : _copyFromPrevious,
+                      icon: const Icon(Icons.copy_all_outlined, size: 18),
+                      label: const Text('کپی از روز قبل'),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.only(top: 4),
+                    child: Text(
+                      _previousDay == null
+                          ? 'روز قبل ثبت نشده است.'
+                          : 'یادداشت روز قبل کپی نمی‌شود.',
+                      style: TextStyle(
+                        fontSize: 10.5,
+                        color: palette.textMuted,
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 12),
                   if (attendanceMode) ...<Widget>[

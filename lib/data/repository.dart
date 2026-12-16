@@ -179,6 +179,16 @@ class Repository {
     return WorkDay.fromDbMap(rows.first);
   }
 
+  /// Calendar day before [date]. DateTime normalisation handles month and
+  /// year boundaries (the first day of a month looks at the last day before).
+  static DateTime previousDayDate(DateTime date) =>
+      DateTime(date.year, date.month, date.day - 1);
+
+  /// The work-log row of the previous calendar day, or null when none exists.
+  /// Used by «کپی از روز قبل» in the day sheet.
+  Future<WorkDay?> workDayBefore(DateTime date) =>
+      workDayOn(previousDayDate(date));
+
   /// Inserts or replaces the row for one day (date is unique).
   Future<void> upsertWorkDay(WorkDay day) async {
     final Map<String, Object?> values = day.copyWith(id: null).toDbMap()
