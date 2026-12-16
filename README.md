@@ -8,6 +8,17 @@ Both use the calculation engine and saved results.
 
 ---
 
+## Releases
+
+| Tag | Date | Scope |
+| --- | --- | --- |
+| `v1.0.0` | 2026-12-15 | Phase 1 (MVP): work log, missions, monthly payroll with rule versions and snapshots, monthly benefits/deductions, Excel export, two PDF reports (گزارش کارکرد and فیش حقوقی), backup/restore, light/dark themes, Windows and Android builds, and opt-in Android release signing in CI. |
+
+Release tags are annotated and sit on the merge commit of the release in `main`.
+See section 28 for the release checklist.
+
+---
+
 ## 1. Requirements
 
 | Tool | Version |
@@ -158,6 +169,10 @@ flutter build windows --release
 Printing uses the Windows print dialog (`printing` plugin). PDF and Excel are also
 written to the temp folder so you can attach them manually.
 
+> The CI artifact **`windows-release`** is this `Release/` folder. Run
+> `time_personeli.exe` from the root of the extracted `windows-release` folder;
+> keep the other files and folders next to it.
+
 > SQLite note: `sqflite_common_ffi` 2.4+ (Dart 3.12+) bundles SQLite. If pub
 > resolves 2.3.x on an older Flutter, a **release** build needs `sqlite3.dll`
 > next to the `.exe`. Debug builds work without it.
@@ -170,11 +185,11 @@ flutter build appbundle --release
 # output: build/app/outputs/flutter-apk/app-release.apk
 ```
 
-> **Android release build in CI is debug-signed.** No keystore is in the repository and
-> CI must not hold signing secrets, so the generated Gradle project signs the release
-> build with the debug key. CI release APK is debug-signed. For distribution, sign with
-> your own keystore: add `android/key.properties` and the signing config on your machine
-> (never commit them). The appbundle for the store must be signed the same way.
+> **Android release signing in CI is opt-in via repository secrets.** Without the
+> secrets, CI builds a debug-signed release APK as before. With all four secrets set,
+> CI signs the release APK with your upload keystore. See section 15 for the local
+> keystore guide and section 12 for the CI steps. Never commit a keystore or
+> `android/key.properties`.
 
 ### iOS (macOS only)
 
@@ -222,6 +237,7 @@ test/
   jalali_date_test.dart     Jalali date boundary formatting tests
 tool/
   apply_display_name.py    sets the Persian label/title after `flutter create`
+  configure_android_signing.py  enables opt-in release signing in generated Gradle
   patch_plugin_compile_sdk.py  raises a plugin's Android compileSdk in CI
 assets/fonts/               Vazirmatn Regular + Bold (OFL licence included)
 assets/icon/app_icon.png    single launcher icon / splash source
@@ -420,10 +436,24 @@ and by hand:
    `flutter build windows --release`, uploads **`windows-release`**.
 2. `android` job on `ubuntu-latest`: starts only when `windows` is green (`needs:`), sets the
    Persian app label, generates the icon and splash, builds
-   `flutter build apk --debug` → **`android-apk-debug`**, then
-   `flutter build apk --release` → **`android-apk-release`** (debug-signed, see section 6).
+   `flutter build apk --debug` → **`android-apk-debug`**, then configures release
+   signing and builds `flutter build apk --release`.
+   * **All four signing secrets set** (`ANDROID_KEYSTORE_BASE64`,
+     `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`): the job
+     decodes the keystore to `$RUNNER_TEMP/keystore.jks`, writes `android/key.properties`,
+     patches the generated Gradle file with `tool/configure_android_signing.py`, builds
+     the signed release APK, and uploads **`android-apk-release-signed`**.
+   * **Secrets not set**: the job prints
+     `Signing secrets not configured; producing debug-signed release APK.` and uploads
+     **`android-apk-release`** (debug-signed, same as before).
+   * The temporary keystore and `android/key.properties` are deleted in an `always()` step.
+     They are never committed (`.gitignore` covers `*.jks`, `*.keystore` and
+     `android/key.properties`).
 
 Download the files from the run page under **Artifacts**.
+
+> The Windows artifact `windows-release` contains the runnable `Release/` folder. Extract
+> it and run `time_personeli.exe` from the folder root, with the other files kept next to it.
 
 ### Startup work
 
@@ -488,7 +518,9 @@ What was checked and what was not:
 * The icon and splash generators run and their files exist before the build.
 * `flutter build windows --release` produces `windows-release`.
 * `flutter build apk --debug` produces `android-apk-debug`.
-* `flutter build apk --release` produces `android-apk-release`.
+* `flutter build apk --release` produces `android-apk-release` when signing secrets are
+  absent (debug-signed fallback; CI log shows `Signing secrets not configured; producing
+  debug-signed release APK.`).
 * Runs: <https://github.com/mohoyek/Time_personeli/actions>
 
 **Not checked (needs a running app, a phone or a macOS machine):**
@@ -500,7 +532,9 @@ What was checked and what was not:
   print dialogs and Excel opening in Microsoft Excel.
 * Backup, restore and undo on real folders.
 * The iOS build.
-* A store-signed Android release (CI is debug-signed).
+* A release APK signed with the real upload keystore; the owner must add the four secrets
+  and re-run CI to check the signed path.
+* A Windows smoke test on the downloaded `windows-release` artifact.
 * The attendance UI on a real screen with the new «شناور» label and the hours-based required fields.
 * The overtime mode radio group in dark mode.
 * The custom adjustment sheet (add, validate, delete) on a real screen.
@@ -513,6 +547,59 @@ What was checked and what was not:
 
 Please run `flutter pub get`, `flutter analyze` and `flutter test` locally, then the app,
 and go through the acceptance checklist in section 13.
+
+---
+
+## 15. Android release signing
+
+CI signs the release APK only when all four repository secrets are set. Without them it
+still builds the debug-signed release APK (see section 12).
+
+Run these commands on your machine, in the repository root:
+
+1. Create the upload keystore:
+
+```bash
+keytool -genkey -v -keystore upload-keystore.jks -keyalg RSA -keysize 2048 -validity 10000 -alias upload
+```
+
+`keytool` asks for a keystore password, a key password and your name and details.
+Remember both passwords and the alias (`upload`).
+
+2. Encode the keystore for the GitHub secret:
+
+```bash
+# Linux
+base64 -w 0 upload-keystore.jks
+
+# macOS
+base64 -i upload-keystore.jks -o -
+```
+
+Copy the whole output (one line) as the secret value.
+
+3. Add the secrets in GitHub: **Settings → Secrets and variables → Actions → New repository secret**:
+
+| Secret | Value |
+| --- | --- |
+| `ANDROID_KEYSTORE_BASE64` | the base64 output from step 2 |
+| `ANDROID_KEYSTORE_PASSWORD` | the keystore password |
+| `ANDROID_KEY_ALIAS` | `upload` (or your chosen alias) |
+| `ANDROID_KEY_PASSWORD` | the key password |
+
+4. Run the **Build** workflow (push to `main` or `feat/mvp-phase1`, or **Run workflow**).
+With all four secrets the APK artifact is named `android-apk-release-signed`; without
+them it is `android-apk-release` (debug-signed).
+
+> **Back up the keystore file and both passwords somewhere safe** (for example an
+> encrypted backup and a password manager). You need the same keystore to sign every
+> future update of the app. If you lose it, you can not sign an update for the installed
+> app with the same signature.
+
+**Never commit `upload-keystore.jks`, any `*.jks` / `*.keystore` file or
+`android/key.properties`.** They are listed in `.gitignore`. The CI runner creates
+`android/key.properties` only for the job and deletes the temporary keystore and the
+properties file at the end of the job.
 
 ---
 
@@ -718,3 +805,16 @@ The «حقوق» screen has two buttons: «افزودن مزایا» and «اف�
 * `PayslipTemplate implements PdfReportTemplate` is registered as `payslip`, and
   «گزارش‌ها» has «چاپ فیش حقوقی» and «چاپ گزارش کارکرد». The calculation engine and saved
   snapshots are unchanged.
+
+## 28. Release checklist
+
+Run before sharing a release:
+
+- [ ] CI is green on `main` (Flutter CI and Build).
+- [ ] The annotated tag is pushed (`v1.0.0` on the release merge commit).
+- [ ] Download the `windows-release` artifact, run `time_personeli.exe` from its folder
+      root, and smoke-test the app.
+- [ ] Install the Android APK and smoke-test the app.
+- [ ] Make a backup, delete the database with the app closed, restore the backup, and
+      check the data.
+- [ ] Verify the real 1404 rule values in «قوانین» against the official circulars.
