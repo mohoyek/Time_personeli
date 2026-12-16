@@ -7,6 +7,7 @@ import '../core/shortcuts.dart';
 import '../models/jalali_month.dart';
 import '../providers/app_providers.dart';
 import '../ui/widgets/day_entry_sheet.dart';
+import '../ui/widgets/quick_settings_sheet.dart';
 import 'screens/dashboard_screen.dart';
 import 'screens/missions_screen.dart';
 import 'screens/more_screen.dart';
@@ -180,6 +181,30 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     }
   }
 
+  void _openSettings() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (BuildContext context) => const SettingsScreen(),
+      ),
+    );
+  }
+
+  List<Widget> _appBarActions() {
+    if (_index != 0) return const <Widget>[];
+    return <Widget>[
+      IconButton(
+        tooltip: 'تنظیمات سریع',
+        onPressed: () => showQuickSettingsSheet(context),
+        icon: const Icon(Icons.tune),
+      ),
+      IconButton(
+        tooltip: 'تنظیمات',
+        onPressed: _openSettings,
+        icon: const Icon(Icons.settings_outlined),
+      ),
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final bool wide = MediaQuery.sizeOf(context).width >= 820;
@@ -200,6 +225,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
               _titles[_index],
               style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
             ),
+            actions: _appBarActions(),
           ),
           body: Row(
             children: <Widget>[
@@ -234,6 +260,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
             _titles[_index],
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
+          actions: _appBarActions(),
         ),
         body: body,
         bottomNavigationBar: NavigationBar(
