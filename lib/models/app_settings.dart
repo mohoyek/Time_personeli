@@ -1,5 +1,10 @@
 import 'dart:convert';
 
+import '../services/attendance_service.dart';
+
+/// Which theme the user picked. Stored as a text value in `settings`.
+enum AppThemeMode { system, light, dark }
+
 /// User settings. Stored as key/value rows in the `settings` table.
 class AppSettings {
   const AppSettings({
@@ -15,7 +20,22 @@ class AppSettings {
     this.undoRestorePath = '',
     this.printNote = '',
     this.printCopies = 1,
+    this.themeMode = AppThemeMode.system,
+    this.workEntryMode = WorkEntryMode.manual,
+    this.dailyRequiredMinutes = defaultDailyRequiredMinutes,
+    this.monthlyRequiredMinutes = defaultMonthlyRequiredMinutes,
+    this.defaultBreakMinutes = 0,
+    this.overtimeBasis = OvertimeBasis.daily,
+    this.overtimeMode = OvertimeMode.law,
+    this.fixedOvertimeHourlyRate = 0,
+    this.isMarried = false,
   });
+
+  /// 8 hours.
+  static const int defaultDailyRequiredMinutes = 480;
+
+  /// 176 hours.
+  static const int defaultMonthlyRequiredMinutes = 10560;
 
   final String fullName;
   final String jobTitle;
@@ -34,7 +54,30 @@ class AppSettings {
   final String printNote;
   final int printCopies;
 
+  // Appearance
+  final AppThemeMode themeMode;
+
+  // Attendance
+  final WorkEntryMode workEntryMode;
+  final int dailyRequiredMinutes;
+  final int monthlyRequiredMinutes;
+  final int defaultBreakMinutes;
+  final OvertimeBasis overtimeBasis;
+
+  // Overtime pricing
+
+  /// `law` keeps the rule-based formula; `fixedHourly` pays a fixed rate.
+  final OvertimeMode overtimeMode;
+
+  /// Rial per overtime hour, used when [overtimeMode] is `fixedHourly`.
+  final int fixedOvertimeHourlyRate;
+
+  /// When true, the marriage allowance from the rules is added to gross pay.
+  final bool isMarried;
+
   String get displayName => fullName.trim().isEmpty ? 'نام کاربر' : fullName;
+
+  bool get usesAttendance => workEntryMode == WorkEntryMode.attendance;
 
   AppSettings copyWith({
     String? fullName,
@@ -49,6 +92,15 @@ class AppSettings {
     String? undoRestorePath,
     String? printNote,
     int? printCopies,
+    AppThemeMode? themeMode,
+    WorkEntryMode? workEntryMode,
+    int? dailyRequiredMinutes,
+    int? monthlyRequiredMinutes,
+    int? defaultBreakMinutes,
+    OvertimeBasis? overtimeBasis,
+    OvertimeMode? overtimeMode,
+    int? fixedOvertimeHourlyRate,
+    bool? isMarried,
   }) =>
       AppSettings(
         fullName: fullName ?? this.fullName,
@@ -64,6 +116,18 @@ class AppSettings {
         undoRestorePath: undoRestorePath ?? this.undoRestorePath,
         printNote: printNote ?? this.printNote,
         printCopies: printCopies ?? this.printCopies,
+        themeMode: themeMode ?? this.themeMode,
+        workEntryMode: workEntryMode ?? this.workEntryMode,
+        dailyRequiredMinutes:
+            dailyRequiredMinutes ?? this.dailyRequiredMinutes,
+        monthlyRequiredMinutes:
+            monthlyRequiredMinutes ?? this.monthlyRequiredMinutes,
+        defaultBreakMinutes: defaultBreakMinutes ?? this.defaultBreakMinutes,
+        overtimeBasis: overtimeBasis ?? this.overtimeBasis,
+        overtimeMode: overtimeMode ?? this.overtimeMode,
+        fixedOvertimeHourlyRate:
+            fixedOvertimeHourlyRate ?? this.fixedOvertimeHourlyRate,
+        isMarried: isMarried ?? this.isMarried,
       );
 
   Map<String, String> toKeyValue() => <String, String>{
@@ -79,6 +143,15 @@ class AppSettings {
         'undo_restore_path': undoRestorePath,
         'print_note': printNote,
         'print_copies': printCopies.toString(),
+        'theme_mode': themeMode.name,
+        'work_entry_mode': workEntryMode.name,
+        'daily_required_minutes': dailyRequiredMinutes.toString(),
+        'monthly_required_minutes': monthlyRequiredMinutes.toString(),
+        'default_break_minutes': defaultBreakMinutes.toString(),
+        'overtime_basis': overtimeBasis.name,
+        'overtime_mode': overtimeMode.value,
+        'fixed_overtime_hourly_rate': fixedOvertimeHourlyRate.toString(),
+        'is_married': isMarried ? '1' : '0',
       };
 
   factory AppSettings.fromKeyValue(Map<String, String> map) => AppSettings(
@@ -94,7 +167,49 @@ class AppSettings {
         undoRestorePath: map['undo_restore_path'] ?? '',
         printNote: map['print_note'] ?? '',
         printCopies: int.tryParse(map['print_copies'] ?? '') ?? 1,
+        themeMode: _parseThemeMode(map['theme_mode']),
+        workEntryMode: _parseWorkEntryMode(map['work_entry_mode']),
+        dailyRequiredMinutes: _parseInt(
+          map['daily_required_minutes'],
+          defaultDailyRequiredMinutes,
+        ),
+        monthlyRequiredMinutes: _parseInt(
+          map['monthly_required_minutes'],
+          defaultMonthlyRequiredMinutes,
+        ),
+        defaultBreakMinutes: _parseInt(map['default_break_minutes'], 0),
+        overtimeBasis: _parseOvertimeBasis(map['overtime_basis']),
+        overtimeMode: OvertimeMode.fromValue(map['overtime_mode']),
+        fixedOvertimeHourlyRate:
+            _parseInt(map['fixed_overtime_hourly_rate'], 0),
+        isMarried: (map['is_married'] ?? '0') == '1',
       );
+
+  static int _parseInt(String? value, int fallback) {
+    final int? parsed = int.tryParse(value ?? '');
+    return parsed == null || parsed < 0 ? fallback : parsed;
+  }
+
+  static AppThemeMode _parseThemeMode(String? value) {
+    for (final AppThemeMode mode in AppThemeMode.values) {
+      if (mode.name == value) return mode;
+    }
+    return AppThemeMode.system;
+  }
+
+  static WorkEntryMode _parseWorkEntryMode(String? value) {
+    for (final WorkEntryMode mode in WorkEntryMode.values) {
+      if (mode.name == value) return mode;
+    }
+    return WorkEntryMode.manual;
+  }
+
+  static OvertimeBasis _parseOvertimeBasis(String? value) {
+    for (final OvertimeBasis basis in OvertimeBasis.values) {
+      if (basis.name == value) return basis;
+    }
+    return OvertimeBasis.daily;
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'fullName': fullName,
@@ -109,6 +224,15 @@ class AppSettings {
         'undoRestorePath': undoRestorePath,
         'printNote': printNote,
         'printCopies': printCopies,
+        'themeMode': themeMode.name,
+        'workEntryMode': workEntryMode.name,
+        'dailyRequiredMinutes': dailyRequiredMinutes,
+        'monthlyRequiredMinutes': monthlyRequiredMinutes,
+        'defaultBreakMinutes': defaultBreakMinutes,
+        'overtimeBasis': overtimeBasis.name,
+        'overtimeMode': overtimeMode.value,
+        'fixedOvertimeHourlyRate': fixedOvertimeHourlyRate,
+        'isMarried': isMarried,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -124,6 +248,19 @@ class AppSettings {
         undoRestorePath: (json['undoRestorePath'] as String?) ?? '',
         printNote: (json['printNote'] as String?) ?? '',
         printCopies: (json['printCopies'] as num?)?.toInt() ?? 1,
+        themeMode: _parseThemeMode(json['themeMode'] as String?),
+        workEntryMode: _parseWorkEntryMode(json['workEntryMode'] as String?),
+        dailyRequiredMinutes: (json['dailyRequiredMinutes'] as num?)?.toInt() ??
+            defaultDailyRequiredMinutes,
+        monthlyRequiredMinutes:
+            (json['monthlyRequiredMinutes'] as num?)?.toInt() ??
+                defaultMonthlyRequiredMinutes,
+        defaultBreakMinutes: (json['defaultBreakMinutes'] as num?)?.toInt() ?? 0,
+        overtimeBasis: _parseOvertimeBasis(json['overtimeBasis'] as String?),
+        overtimeMode: OvertimeMode.fromValue(json['overtimeMode'] as String?),
+        fixedOvertimeHourlyRate:
+            (json['fixedOvertimeHourlyRate'] as num?)?.toInt() ?? 0,
+        isMarried: (json['isMarried'] as bool?) ?? false,
       );
 
   String encode() => jsonEncode(toJson());

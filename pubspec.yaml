@@ -32,14 +32,22 @@ dependencies:
 
   # Backup / files
   archive: ^3.6.1
-  file_picker: ^8.1.7
+  # 10.3.3+ compiles its Android module against flutter.compileSdkVersion;
+  # 8.x pinned android-34 and failed ':file_picker:checkDebugAarMetadata'
+  # because flutter_plugin_android_lifecycle now needs API 36.
+  file_picker: ^10.3.10
   share_plus: ^10.1.2
-  cross_file: ^0.3.4
 
 dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^5.0.0
+  # Launcher icon and native splash generators. They need the Flutter SDK,
+  # so CI runs them after `flutter create`. See README "Icon and splash".
+  flutter_launcher_icons: ^0.14.4
+  # 2.4.6+ needs image ^4.5.4, which in turn needs archive ^4, and this app
+  # still uses archive 3.x for backups. 2.4.4 resolves against archive 3.x.
+  flutter_native_splash: ^2.4.4
 
 flutter:
   uses-material-design: true
@@ -51,3 +59,35 @@ flutter:
         - asset: assets/fonts/Vazirmatn-Regular.ttf
         - asset: assets/fonts/Vazirmatn-Bold.ttf
           weight: 700
+
+# ---------------------------------------------------------------------------
+# Launcher icon (Android + Windows). Source: assets/icon/app_icon.png
+# Regenerate in the platform runner folders:
+#   dart run flutter_launcher_icons
+# ---------------------------------------------------------------------------
+flutter_launcher_icons:
+  image_path: assets/icon/app_icon.png
+  android: true
+  min_sdk_android: 21
+  # Solid brand colour behind the icon (same as AppColors.seed).
+  adaptive_icon_background: "#1F5F5B"
+  adaptive_icon_foreground: assets/icon/app_icon.png
+  windows:
+    generate: true
+    image_path: assets/icon/app_icon.png
+    icon_size: 256
+
+# ---------------------------------------------------------------------------
+# Native splash (Android only). Same brand colour, icon centred.
+# Regenerate with:
+#   dart run flutter_native_splash:create
+# ---------------------------------------------------------------------------
+flutter_native_splash:
+  color: "#1F5F5B"
+  image: assets/icon/app_icon.png
+  android: true
+  ios: false
+  web: false
+  android_12:
+    color: "#1F5F5B"
+    image: assets/icon/app_icon.png

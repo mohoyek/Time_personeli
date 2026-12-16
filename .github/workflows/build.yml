@@ -1,0 +1,172 @@
+name: Build
+
+on:
+  push:
+    branches:
+      - feat/mvp-phase1
+      - main
+  workflow_dispatch:
+
+jobs:
+  windows:
+    name: Windows release build
+    runs-on: windows-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # The Flutter setup script unpacks the SDK ZIP with `unzip`, which the
+      # windows-latest image no longer ships in Git Bash. Without this step it
+      # fails with "unzip: command not found" (exit code 127) before any
+      # Flutter command runs.
+      - name: Install unzip
+        run: choco install unzip -y --no-progress
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      # The windows/ and android/ runners are not committed on purpose, so CI
+      # generates them from the existing pubspec. The project name must stay
+      # time_personeli or the generated plugin registrant will not match.
+      - name: Generate platform runners
+        run: flutter create --platforms=windows,android --project-name time_personeli .
+
+      # Visible window title = حقوق چی. Package, project and binary names stay
+      # time_personeli (see README "Naming").
+      - name: Apply display name
+        run: python tool/apply_display_name.py windows
+
+      # Writes windows/runner/resources/app_icon.ico from assets/icon/app_icon.png.
+      - name: Generate launcher icon
+        run: dart run flutter_launcher_icons
+
+      - name: Verify generated icon
+        run: |
+          if (-not (Test-Path windows/runner/resources/app_icon.ico)) {
+            throw "windows/runner/resources/app_icon.ico was not generated"
+          }
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Upload Windows build
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error
+
+  android:
+    name: Android release build
+    # Windows must be green first: a broken Dart/asset layer would only repeat
+    # the same failure on a slower job.
+    needs: windows
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Flutter version
+        run: flutter --version
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Generate platform runners
+        run: flutter create --platforms=windows,android --project-name time_personeli .
+
+      # flutter_native_splash 2.4.4 pins its own Android module to compileSdk
+      # 31; the app targets 36 and the AAR metadata check then fails. The patch
+      # only edits the pub-cache copy, never the repository.
+      - name: Align plugin compileSdk
+        run: python3 tool/patch_plugin_compile_sdk.py 36
+
+      # Home-screen label = حقوق چی. The application id stays
+      # com.example.time_personeli (see README "Naming").
+      - name: Apply display name
+        run: python3 tool/apply_display_name.py android
+
+      # Launcher icon (all mipmap densities + adaptive icon) and native splash.
+      - name: Generate launcher icon and splash
+        run: |
+          dart run flutter_launcher_icons
+          dart run flutter_native_splash:create
+
+      - name: Verify generated resources
+        run: |
+          test -f android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png
+          test -n "$(find android/app/src/main/res -name 'splash*.png' | head -1)"
+          grep -q 'حقوق چی' android/app/src/main/AndroidManifest.xml
+
+      # Debug APK: kept for comparison with the release build (startup, size).
+      - name: Build Android debug APK
+        run: flutter build apk --debug
+
+      - name: Upload Android debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-debug
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+
+      # Opt-in release signing. The android/ runner is generated, so the
+      # signing hook is added to the generated Gradle file on the runner. With
+      # all four secrets the release APK is signed with the upload keystore;
+      # without them it falls back to the debug key.
+      - name: Configure Android signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 tool/configure_android_signing.py patch
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Signing secrets configured; producing signed release APK."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+            python3 tool/configure_android_signing.py write-properties "$RUNNER_TEMP/keystore.jks"
+            echo "SIGNED_RELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "Signing secrets not configured; producing debug-signed release APK."
+            echo "SIGNED_RELEASE=false" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build Android release APK
+        run: flutter build apk --release
+
+      - name: Upload Android release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.SIGNED_RELEASE == 'true' && 'android-apk-release-signed' || 'android-apk-release' }}
+          path: build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error
+
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks" android/key.properties

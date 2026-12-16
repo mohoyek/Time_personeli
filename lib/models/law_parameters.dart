@@ -75,6 +75,17 @@ class LawParameters {
     required this.nightShiftEndHour,
     required this.paidLeaveDaysPerYear,
     required this.deductUnpaidLeave,
+    this.marriageAllowanceRial = 0,
+    this.marriageAllowanceInsurable = true,
+    this.marriageAllowanceTaxable = true,
+    this.fixedBenefit1Name = 'حق مسکن',
+    this.fixedBenefit1AmountRial = 0,
+    this.fixedBenefit1Insurable = true,
+    this.fixedBenefit1Taxable = true,
+    this.fixedBenefit2Name = 'بن کارگری',
+    this.fixedBenefit2AmountRial = 0,
+    this.fixedBenefit2Insurable = false,
+    this.fixedBenefit2Taxable = true,
   });
 
   // --- Earnings ---
@@ -107,6 +118,25 @@ class LawParameters {
   final int missionAllowancePerDayRial;
   final double paidLeaveDaysPerYear;
   final bool deductUnpaidLeave;
+
+  // --- Marriage allowance ---
+
+  /// Paid only when the «متأهل» setting is on. Default 0.
+  final int marriageAllowanceRial;
+  final bool marriageAllowanceInsurable;
+  final bool marriageAllowanceTaxable;
+
+  // --- Two fixed benefits with editable names ---
+
+  /// Applied only when the amount is above 0 and the name is not empty.
+  final String fixedBenefit1Name;
+  final int fixedBenefit1AmountRial;
+  final bool fixedBenefit1Insurable;
+  final bool fixedBenefit1Taxable;
+  final String fixedBenefit2Name;
+  final int fixedBenefit2AmountRial;
+  final bool fixedBenefit2Insurable;
+  final bool fixedBenefit2Taxable;
 
   /// Default starting values. These are placeholders based on the Iranian
   /// labour law structure; the owner must review them in the Rules screen.
@@ -258,7 +288,7 @@ class LawParameters {
       case 'seniorityYears':
         return copyWith(seniorityYears: value.round());
       case 'paidLeaveDaysPerYear':
-        return copyWith(paidLeaveDaysPerYear: value.round());
+        return copyWith(paidLeaveDaysPerYear: value.toDouble());
       default:
         return this;
     }
@@ -286,6 +316,17 @@ class LawParameters {
     int? missionAllowancePerDayRial,
     double? paidLeaveDaysPerYear,
     bool? deductUnpaidLeave,
+    int? marriageAllowanceRial,
+    bool? marriageAllowanceInsurable,
+    bool? marriageAllowanceTaxable,
+    String? fixedBenefit1Name,
+    int? fixedBenefit1AmountRial,
+    bool? fixedBenefit1Insurable,
+    bool? fixedBenefit1Taxable,
+    String? fixedBenefit2Name,
+    int? fixedBenefit2AmountRial,
+    bool? fixedBenefit2Insurable,
+    bool? fixedBenefit2Taxable,
   }) =>
       LawParameters(
         baseMonthlySalaryRial:
@@ -316,6 +357,26 @@ class LawParameters {
         paidLeaveDaysPerYear:
             paidLeaveDaysPerYear ?? this.paidLeaveDaysPerYear,
         deductUnpaidLeave: deductUnpaidLeave ?? this.deductUnpaidLeave,
+        marriageAllowanceRial:
+            marriageAllowanceRial ?? this.marriageAllowanceRial,
+        marriageAllowanceInsurable:
+            marriageAllowanceInsurable ?? this.marriageAllowanceInsurable,
+        marriageAllowanceTaxable:
+            marriageAllowanceTaxable ?? this.marriageAllowanceTaxable,
+        fixedBenefit1Name: fixedBenefit1Name ?? this.fixedBenefit1Name,
+        fixedBenefit1AmountRial:
+            fixedBenefit1AmountRial ?? this.fixedBenefit1AmountRial,
+        fixedBenefit1Insurable:
+            fixedBenefit1Insurable ?? this.fixedBenefit1Insurable,
+        fixedBenefit1Taxable:
+            fixedBenefit1Taxable ?? this.fixedBenefit1Taxable,
+        fixedBenefit2Name: fixedBenefit2Name ?? this.fixedBenefit2Name,
+        fixedBenefit2AmountRial:
+            fixedBenefit2AmountRial ?? this.fixedBenefit2AmountRial,
+        fixedBenefit2Insurable:
+            fixedBenefit2Insurable ?? this.fixedBenefit2Insurable,
+        fixedBenefit2Taxable:
+            fixedBenefit2Taxable ?? this.fixedBenefit2Taxable,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -341,6 +402,17 @@ class LawParameters {
         'missionAllowancePerDayRial': missionAllowancePerDayRial,
         'paidLeaveDaysPerYear': paidLeaveDaysPerYear,
         'deductUnpaidLeave': deductUnpaidLeave,
+        'marriage_allowance': marriageAllowanceRial,
+        'marriage_allowance_insurable': marriageAllowanceInsurable,
+        'marriage_allowance_taxable': marriageAllowanceTaxable,
+        'fixed_benefit_1_name': fixedBenefit1Name,
+        'fixed_benefit_1_amount': fixedBenefit1AmountRial,
+        'fixed_benefit_1_insurable': fixedBenefit1Insurable,
+        'fixed_benefit_1_taxable': fixedBenefit1Taxable,
+        'fixed_benefit_2_name': fixedBenefit2Name,
+        'fixed_benefit_2_amount': fixedBenefit2AmountRial,
+        'fixed_benefit_2_insurable': fixedBenefit2Insurable,
+        'fixed_benefit_2_taxable': fixedBenefit2Taxable,
       };
 
   factory LawParameters.fromJson(Map<String, dynamic> json) {
@@ -399,6 +471,31 @@ class LawParameters {
           fallback.paidLeaveDaysPerYear,
       deductUnpaidLeave:
           json['deductUnpaidLeave'] as bool? ?? fallback.deductUnpaidLeave,
+      // New fields default to 0 / true, so an old snapshot adds no allowance.
+      marriageAllowanceRial:
+          (json['marriage_allowance'] as num?)?.round() ?? 0,
+      marriageAllowanceInsurable:
+          json['marriage_allowance_insurable'] as bool? ?? true,
+      marriageAllowanceTaxable:
+          json['marriage_allowance_taxable'] as bool? ?? true,
+      // Old snapshots have no fixed benefits: names keep their defaults and
+      // the amounts are 0, so nothing is added.
+      fixedBenefit1Name:
+          json['fixed_benefit_1_name'] as String? ?? 'حق مسکن',
+      fixedBenefit1AmountRial:
+          (json['fixed_benefit_1_amount'] as num?)?.round() ?? 0,
+      fixedBenefit1Insurable:
+          json['fixed_benefit_1_insurable'] as bool? ?? true,
+      fixedBenefit1Taxable:
+          json['fixed_benefit_1_taxable'] as bool? ?? true,
+      fixedBenefit2Name:
+          json['fixed_benefit_2_name'] as String? ?? 'بن کارگری',
+      fixedBenefit2AmountRial:
+          (json['fixed_benefit_2_amount'] as num?)?.round() ?? 0,
+      fixedBenefit2Insurable:
+          json['fixed_benefit_2_insurable'] as bool? ?? false,
+      fixedBenefit2Taxable:
+          json['fixed_benefit_2_taxable'] as bool? ?? true,
     );
   }
 

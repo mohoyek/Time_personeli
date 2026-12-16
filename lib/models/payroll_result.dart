@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'monthly_adjustment.dart';
+
 /// One row of an earnings/deduction breakdown in a payslip.
 class PayrollLine {
   const PayrollLine({
@@ -42,6 +44,19 @@ class PayrollResult {
     required this.paidLeaveDays,
     required this.unpaidLeaveDays,
     required this.regularHours,
+    required this.overtimeMinutes,
+    this.dailyBasisOvertimeMinutes = 0,
+    this.monthlyBasisOvertimeMinutes = 0,
+    this.overtimeBasis = 'daily',
+    this.overtimeMode = 'law',
+    this.fixedOvertimeHourlyRateRial = 0,
+    this.isMarried = false,
+    this.marriageAllowanceRial = 0,
+    this.marriageAllowanceInsurable = false,
+    this.marriageAllowanceTaxable = false,
+    this.fixedBenefits = const <PayrollLine>[],
+    this.adjustments = const <MonthlyAdjustment>[],
+    this.customDeductionsRial = 0,
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -77,6 +92,42 @@ class PayrollResult {
   final int paidLeaveDays;
   final int unpaidLeaveDays;
   final double regularHours;
+
+  /// Overtime in whole minutes. This is the stored unit; [overtimeHours] is
+  /// only kept for hour totals and is derived from it.
+  final int overtimeMinutes;
+
+  /// Overtime under the daily rule and under the monthly rule, so a summary
+  /// can show both. [overtimeMinutes] is the one the payroll used.
+  final int dailyBasisOvertimeMinutes;
+  final int monthlyBasisOvertimeMinutes;
+
+  /// 'daily' or 'monthly'.
+  final String overtimeBasis;
+
+  /// 'law' or 'fixed_hourly'. Stored in the snapshot so a saved month keeps
+  /// the mode it was calculated with.
+  final String overtimeMode;
+
+  /// Fixed rial per overtime hour used when [overtimeMode] is 'fixed_hourly'.
+  final int fixedOvertimeHourlyRateRial;
+
+  /// Whether the «متأهل» setting was on when the month was calculated.
+  final bool isMarried;
+
+  /// Applied marriage allowance in rial (0 when not married or amount is 0).
+  final int marriageAllowanceRial;
+  final bool marriageAllowanceInsurable;
+  final bool marriageAllowanceTaxable;
+
+  /// Applied fixed benefits of the rule snapshot (amount > 0, name non-empty).
+  final List<PayrollLine> fixedBenefits;
+
+  /// Custom monthly benefits and deductions copied into the snapshot.
+  final List<MonthlyAdjustment> adjustments;
+
+  /// Sum of custom deductions (kind == deduction), taken from net after tax.
+  final int customDeductionsRial;
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -112,10 +163,62 @@ class PayrollResult {
       insuranceEmployeeRial +
       taxRial +
       unpaidLeaveDeductionRial +
-      otherDeductionsRial;
+      otherDeductionsRial +
+      customDeductionsRial;
 
-  /// Ordered earnings lines, ready for a payslip template.
-  List<PayrollLine> get earningLines => <PayrollLine>[
+  /// Custom benefit adjustments that are applied (name non-empty, amount > 0).
+  List<PayrollLine> get _customBenefitLines {
+    final List<PayrollLine> lines = <PayrollLine>[];
+    for (int i = 0; i < adjustments.length; i++) {
+      final MonthlyAdjustment entry = adjustments[i];
+      if (entry.kind != AdjustmentKind.benefit) continue;
+      final String name = entry.name.trim();
+      if (name.isEmpty || entry.amountRial <= 0) continue;
+      lines.add(PayrollLine(
+        key: 'adjustmentBenefit$i',
+        label: name,
+        amountRial: entry.amountRial,
+      ));
+    }
+    return lines;
+  }
+
+  /// Custom deduction adjustments that are applied (name non-empty, amount > 0).
+  List<PayrollLine> get _customDeductionLines {
+    final List<PayrollLine> lines = <PayrollLine>[];
+    for (int i = 0; i < adjustments.length; i++) {
+      final MonthlyAdjustment entry = adjustments[i];
+      if (entry.kind != AdjustmentKind.deduction) continue;
+      final String name = entry.name.trim();
+      if (name.isEmpty || entry.amountRial <= 0) continue;
+      lines.add(PayrollLine(
+        key: 'adjustmentDeduction$i',
+        label: name,
+        amountRial: entry.amountRial,
+      ));
+    }
+    return lines;
+  }
+
+  /// Marriage allowance, fixed benefits and custom benefits of this month.
+  /// The payslip earnings table and the Excel rows use this list.
+  List<PayrollLine> get monthEarningLines => <PayrollLine>[
+        if (marriageAllowanceRial > 0)
+          PayrollLine(
+              key: 'marriage',
+              label: 'حق تاهل',
+              amountRial: marriageAllowanceRial),
+        ...fixedBenefits,
+        ..._customBenefitLines,
+      ];
+
+  /// Custom deductions of this month (merged into the payslip deductions).
+  List<PayrollLine> get monthDeductionLines => _customDeductionLines;
+
+  /// Rule-based earnings of the month, without the month benefits (marriage,
+  /// fixed benefits, custom benefits). Use [earningLines] for the full list
+  /// shown in the payslip.
+  List<PayrollLine> get regularEarningLines => <PayrollLine>[
         PayrollLine(
             key: 'base', label: 'حقوق پایه', amountRial: baseSalaryRial),
         if (seniorityPayRial > 0)
@@ -154,8 +257,16 @@ class PayrollResult {
               key: 'other', label: 'سایر مزایا', amountRial: otherEarningsRial),
       ];
 
-  /// Ordered deduction lines, ready for a payslip template.
-  List<PayrollLine> get deductionLines => <PayrollLine>[
+  /// Full earnings list shown in the app and payslip: rule earnings plus
+  /// marriage allowance, fixed benefits and custom benefits.
+  List<PayrollLine> get earningLines => <PayrollLine>[
+        ...regularEarningLines,
+        ...monthEarningLines,
+      ];
+
+  /// Rule-based deductions, without the custom monthly deductions. Use
+  /// [deductionLines] for the full list shown in the payslip.
+  List<PayrollLine> get regularDeductionLines => <PayrollLine>[
         if (insuranceEmployeeRial > 0)
           PayrollLine(
               key: 'insurance',
@@ -176,6 +287,27 @@ class PayrollResult {
               amountRial: otherDeductionsRial),
       ];
 
+  /// Full deduction list shown in the app and payslip: rule deductions plus
+  /// custom monthly deductions.
+  List<PayrollLine> get deductionLines => <PayrollLine>[
+        ...regularDeductionLines,
+        ...monthDeductionLines,
+      ];
+
+  /// Sum of the displayed earning lines. For a calculated result this equals
+  /// [grossEarningsRial]; tests pin that invariant.
+  int get earningLinesTotalRial => earningLines.fold<int>(
+        0,
+        (int sum, PayrollLine line) => sum + line.amountRial,
+      );
+
+  /// Sum of the displayed deduction lines. For a calculated result this
+  /// equals [totalDeductionsRial]; tests pin that invariant.
+  int get deductionLinesTotalRial => deductionLines.fold<int>(
+        0,
+        (int sum, PayrollLine line) => sum + line.amountRial,
+      );
+
   Map<String, dynamic> toJson() => <String, dynamic>{
         'monthKey': monthKey,
         'ruleVersionLabel': ruleVersionLabel,
@@ -185,6 +317,21 @@ class PayrollResult {
         'paidLeaveDays': paidLeaveDays,
         'unpaidLeaveDays': unpaidLeaveDays,
         'regularHours': regularHours,
+        'overtimeMinutes': overtimeMinutes,
+        'dailyBasisOvertimeMinutes': dailyBasisOvertimeMinutes,
+        'monthlyBasisOvertimeMinutes': monthlyBasisOvertimeMinutes,
+        'overtimeBasis': overtimeBasis,
+        'overtime_mode': overtimeMode,
+        'fixed_overtime_hourly_rate': fixedOvertimeHourlyRateRial,
+        'is_married': isMarried,
+        'marriage_allowance': marriageAllowanceRial,
+        'marriage_allowance_insurable': marriageAllowanceInsurable,
+        'marriage_allowance_taxable': marriageAllowanceTaxable,
+        'fixed_benefits':
+            fixedBenefits.map((PayrollLine line) => line.toJson()).toList(),
+        'adjustments':
+            adjustments.map((MonthlyAdjustment a) => a.toJson()).toList(),
+        'custom_deductions': customDeductionsRial,
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -225,6 +372,37 @@ class PayrollResult {
       paidLeaveDays: i('paidLeaveDays'),
       unpaidLeaveDays: i('unpaidLeaveDays'),
       regularHours: d('regularHours'),
+      // A snapshot saved before schema 4 only holds hours.
+      overtimeMinutes: json['overtimeMinutes'] != null
+          ? i('overtimeMinutes')
+          : (d('overtimeHours') * 60).round(),
+      dailyBasisOvertimeMinutes: json['dailyBasisOvertimeMinutes'] != null
+          ? i('dailyBasisOvertimeMinutes')
+          : (json['overtimeMinutes'] != null
+              ? i('overtimeMinutes')
+              : (d('overtimeHours') * 60).round()),
+      monthlyBasisOvertimeMinutes: json['monthlyBasisOvertimeMinutes'] != null
+          ? i('monthlyBasisOvertimeMinutes')
+          : (json['overtimeMinutes'] != null
+              ? i('overtimeMinutes')
+              : (d('overtimeHours') * 60).round()),
+      overtimeBasis: (json['overtimeBasis'] as String?) ?? 'daily',
+      overtimeMode: (json['overtime_mode'] as String?) ?? 'law',
+      fixedOvertimeHourlyRateRial: i('fixed_overtime_hourly_rate'),
+      isMarried: (json['is_married'] as bool?) ?? false,
+      marriageAllowanceRial: i('marriage_allowance'),
+      marriageAllowanceInsurable:
+          (json['marriage_allowance_insurable'] as bool?) ?? false,
+      marriageAllowanceTaxable:
+          (json['marriage_allowance_taxable'] as bool?) ?? false,
+      fixedBenefits:
+          ((json['fixed_benefits'] as List<dynamic>?) ?? const <dynamic>[])
+              .whereType<Map<dynamic, dynamic>>()
+              .map((Map<dynamic, dynamic> entry) => PayrollLine.fromJson(
+                  Map<String, dynamic>.from(entry)))
+              .toList(growable: false),
+      adjustments: MonthlyAdjustment.listFromJson(json['adjustments']),
+      customDeductionsRial: i('custom_deductions'),
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

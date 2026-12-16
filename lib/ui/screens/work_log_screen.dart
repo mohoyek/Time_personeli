@@ -1,0 +1,372 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/format.dart';
+import '../../core/labels.dart';
+import '../../models/jalali_month.dart';
+import '../../models/mission.dart';
+import '../../models/payroll_result.dart';
+import '../../models/work_day.dart';
+import '../../providers/app_providers.dart';
+import '../theme.dart';
+import '../widgets/day_entry_sheet.dart';
+import '../widgets/month_selector.dart';
+import '../widgets/page_body.dart';
+
+/// Monthly calendar with fast daily entry.
+class WorkLogScreen extends ConsumerWidget {
+  const WorkLogScreen({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final JalaliMonth month = ref.watch(selectedMonthProvider);
+    final AsyncValue<List<WorkDay>> daysAsync = ref.watch(workDaysProvider);
+    final List<Mission> missions =
+        ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
+    final List<WorkDay> days = daysAsync.asData?.value ?? <WorkDay>[];
+    final Map<String, WorkDay> byDate = <String, WorkDay>{
+      for (final WorkDay day in days) dateKey(day.date): day,
+    };
+    final AppPalette palette = context.palette;
+    final int fallbackBreak =
+        ref.watch(settingsProvider).defaultBreakMinutes;
+
+    return PageBody(
+      child: ListView(
+        children: <Widget>[
+          const MonthSelector(),
+          const SizedBox(height: 12),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: FilledButton.icon(
+                  onPressed: () => showDayEntrySheet(context, DateTime.now()),
+                  icon: const Icon(Icons.bolt, size: 18),
+                  label: const Text('ثبت سریع امروز'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
+                onPressed: () => _jumpToToday(ref),
+                icon: const Icon(Icons.today, size: 18),
+                label: const Text('امروز'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 12),
+          Container(
+            decoration: BoxDecoration(
+              color: palette.surface,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.border),
+            ),
+            padding: const EdgeInsets.all(8),
+            child: Column(
+              children: <Widget>[
+                _weekdayHeader(palette),
+                const SizedBox(height: 6),
+                daysAsync.isLoading && days.isEmpty
+                    ? const Padding(
+                        padding: EdgeInsets.all(24),
+                        child: Center(child: CircularProgressIndicator()),
+                      )
+                    : _calendar(
+                        month, byDate, missions, ref, context, fallbackBreak),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          _legend(palette),
+          const SizedBox(height: 12),
+          _monthSummary(context, ref),
+        ],
+      ),
+    );
+  }
+
+  void _jumpToToday(WidgetRef ref) {
+    ref.read(selectedMonthProvider.notifier).state = JalaliMonth.current();
+  }
+
+  Widget _weekdayHeader(AppPalette palette) {
+    return Row(
+      children: List<Widget>.generate(7, (int index) {
+        final bool friday = index == 6;
+        return Expanded(
+          child: Center(
+            child: Text(
+              jalaliWeekdayNames[index],
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: friday ? palette.danger : palette.textSecondary,
+              ),
+            ),
+          ),
+        );
+      }),
+    );
+  }
+
+  Widget _calendar(
+    JalaliMonth month,
+    Map<String, WorkDay> byDate,
+    List<Mission> missions,
+    WidgetRef ref,
+    BuildContext context,
+    int fallbackBreak,
+  ) {
+    final int leading = persianWeekdayIndex(month.firstDay);
+    final int total = leading + month.length;
+
+    return GridView.builder(
+      shrinkWrap: true,
+      physics: const NeverScrollableScrollPhysics(),
+      padding: EdgeInsets.zero,
+      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: 7,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 4,
+        mainAxisExtent: 56,
+      ),
+      itemCount: total,
+      itemBuilder: (BuildContext context, int index) {
+        if (index < leading) return const SizedBox.shrink();
+        final int dayNumber = index - leading + 1;
+        final DateTime date = month.days[dayNumber - 1];
+        final WorkDay? entry = byDate[dateKey(date)];
+        final bool friday = persianWeekdayIndex(date) == 6;
+        final Mission? mission = _missionFor(missions, date);
+        return _DayCell(
+          date: date,
+          dayNumber: dayNumber,
+          entry: entry,
+          friday: friday,
+          mission: mission,
+          fallbackBreak: fallbackBreak,
+          onTap: () => showDayEntrySheet(context, date),
+        );
+      },
+    );
+  }
+
+  Mission? _missionFor(List<Mission> missions, DateTime date) {
+    for (final Mission mission in missions) {
+      if (mission.covers(date)) return mission;
+    }
+    return null;
+  }
+
+  Widget _legend(AppPalette palette) {
+    Widget item(Color color, String label) => Row(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              width: 9,
+              height: 9,
+              decoration: BoxDecoration(
+                color: color,
+                borderRadius: BorderRadius.circular(3),
+              ),
+            ),
+            const SizedBox(width: 5),
+            Text(label, style: const TextStyle(fontSize: 11)),
+          ],
+        );
+    return Wrap(
+      spacing: 14,
+      runSpacing: 6,
+      children: <Widget>[
+        item(palette.success, 'کارکرد'),
+        item(palette.info, 'ماموریت'),
+        item(palette.warning, 'مرخصی'),
+        item(palette.holidaySwatch, 'تعطیل'),
+      ],
+    );
+  }
+
+  Widget _monthSummary(BuildContext context, WidgetRef ref) {
+    final AppPalette palette = context.palette;
+    final PayrollResult? totals =
+        ref.watch(monthTotalsProvider).asData?.value;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: _summaryItem(
+                palette,
+                'جمع ساعت',
+                totals == null
+                    ? '-'
+                    : '${formatHours(totals.regularHours + totals.overtimeHours)} ساعت',
+              ),
+            ),
+            Expanded(
+              child: _summaryItem(
+                palette,
+                'اضافه‌کاری',
+                totals == null ? '-' : formatMinutes(totals.overtimeMinutes),
+              ),
+            ),
+            Expanded(
+              child: _summaryItem(
+                palette,
+                'ماموریت',
+                totals == null ? '-' : '${toPersianDigits(totals.missionDays)} روز',
+              ),
+            ),
+            Expanded(
+              child: _summaryItem(
+                palette,
+                'مرخصی',
+                totals == null
+                    ? '-'
+                    : '${toPersianDigits(totals.paidLeaveDays + totals.unpaidLeaveDays)} روز',
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _summaryItem(AppPalette palette, String label, String value) {
+    return Column(
+      children: <Widget>[
+        Text(
+          value,
+          textAlign: TextAlign.center,
+          style: TextStyle(
+            fontWeight: FontWeight.w700,
+            fontSize: 13,
+            color: palette.primary,
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+        ),
+      ],
+    );
+  }
+}
+
+class _DayCell extends StatelessWidget {
+  const _DayCell({
+    required this.date,
+    required this.dayNumber,
+    required this.entry,
+    required this.friday,
+    required this.mission,
+    required this.fallbackBreak,
+    required this.onTap,
+  });
+
+  final DateTime date;
+  final int dayNumber;
+  final WorkDay? entry;
+  final bool friday;
+  final Mission? mission;
+  final int fallbackBreak;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
+    final bool hasHours = entry != null &&
+        entry!.displayWorkedMinutes(fallbackBreakMinutes: fallbackBreak) > 0;
+    final bool holiday = entry?.isHoliday ?? false;
+
+    Color background = palette.surface;
+    Color border = palette.divider;
+    if (friday || holiday) {
+      background = palette.holidayBg;
+      border = palette.holidayBorder;
+    }
+    if (hasHours) {
+      background = palette.workedBg;
+      border = palette.workedBorder;
+    }
+
+    final List<Widget> dots = <Widget>[];
+    if (mission != null) {
+      dots.add(_dot(palette.info));
+    }
+    if (entry?.leaveType != null) {
+      dots.add(_dot(palette.warning));
+    }
+
+    String? sub;
+    if (hasHours) {
+      sub = formatMinutesCompact(
+        entry!.displayWorkedMinutes(fallbackBreakMinutes: fallbackBreak),
+      );
+    } else if (mission != null) {
+      sub = 'ماموریت';
+    } else if (entry?.leaveType != null) {
+      sub = 'مرخصی';
+    } else if (holiday) {
+      sub = 'تعطیل';
+    }
+
+    return Material(
+      color: background,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: border),
+          ),
+          padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: <Widget>[
+              Text(
+                toPersianDigits(dayNumber),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w700,
+                  color: (friday || holiday)
+                      ? palette.danger
+                      : palette.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 1),
+              if (sub != null)
+                Text(
+                  sub,
+                  maxLines: 1,
+                  overflow: TextOverflow.clip,
+                  style: TextStyle(
+                    fontSize: 8.5,
+                    color: palette.textSecondary,
+                  ),
+                ),
+              if (dots.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: dots,
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _dot(Color color) => Container(
+        width: 5,
+        height: 5,
+        margin: const EdgeInsets.symmetric(horizontal: 1),
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      );
+}
