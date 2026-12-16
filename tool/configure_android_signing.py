@@ -61,12 +61,21 @@ def patch() -> int:
         return 0
 
     if kotlin:
+        # Gradle Kotlin DSL resolves `java` to its own extension, so the JDK
+        # classes need explicit imports at the top of the script.
+        imports = []
+        if "import java.io.FileInputStream" not in text:
+            imports.append("import java.io.FileInputStream")
+        if "import java.util.Properties" not in text:
+            imports.append("import java.util.Properties")
+        if imports:
+            text = "\n".join(imports) + "\n\n" + text
         loader = f"""// {MARKER}
-val keystoreProperties = java.util.Properties()
+val keystoreProperties = Properties()
 val keystorePropertiesFile = rootProject.file("key.properties")
 val hasReleaseKeystore = keystorePropertiesFile.exists()
 if (hasReleaseKeystore) {{
-    keystoreProperties.load(java.io.FileInputStream(keystorePropertiesFile))
+    keystoreProperties.load(FileInputStream(keystorePropertiesFile))
 }}
 
 """
@@ -90,11 +99,11 @@ if (hasReleaseKeystore) {{
         )
     else:
         loader = f"""// {MARKER}
-def keystoreProperties = new java.util.Properties()
+def keystoreProperties = new Properties()
 def keystorePropertiesFile = rootProject.file('key.properties')
 def hasReleaseKeystore = keystorePropertiesFile.exists()
 if (hasReleaseKeystore) {{
-    keystoreProperties.load(new java.io.FileInputStream(keystorePropertiesFile))
+    keystoreProperties.load(new FileInputStream(keystorePropertiesFile))
 }}
 
 """
