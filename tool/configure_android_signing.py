@@ -153,10 +153,10 @@ if (hasReleaseKeystore) {{
 
 
 def write_properties(argv: list[str]) -> int:
-    if len(argv) != 4:
+    if len(argv) != 3:
         print("usage: configure_android_signing.py write-properties <keystore_path>")
         return 2
-    keystore = Path(argv[3]).resolve()
+    keystore = Path(argv[2]).resolve()
     if not keystore.is_file():
         print(f"ERROR: keystore not found at {keystore}")
         return 1
