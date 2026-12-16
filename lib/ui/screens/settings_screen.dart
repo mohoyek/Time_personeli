@@ -8,6 +8,7 @@ import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
+import '../widgets/keyboard_shortcuts_dialog.dart';
 import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
@@ -414,6 +415,23 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                   const SizedBox(height: 10),
                   _field(_copies, 'تعداد نسخه چاپ',
                       keyboardType: TextInputType.number, grouped: true),
+                  const SizedBox(height: 20),
+                  Card(
+                    child: ListTile(
+                      leading: Icon(Icons.keyboard_outlined,
+                          color: palette.primary),
+                      title: const Text(
+                        'میان‌برهای صفحه‌کلید',
+                        style: TextStyle(fontSize: 12.5),
+                      ),
+                      subtitle: Text(
+                        'فهرست کلیدهای میان‌بر ویندوز',
+                        style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+                      ),
+                      trailing: const Icon(Icons.chevron_left, size: 18),
+                      onTap: () => showKeyboardShortcutsDialog(context),
+                    ),
+                  ),
                   const SizedBox(height: 20),
                   FilledButton.icon(
                     onPressed: _saving ? null : _save,

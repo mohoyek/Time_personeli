@@ -30,6 +30,7 @@ class WorkLogScreen extends ConsumerWidget {
     final AppPalette palette = context.palette;
     final int fallbackBreak =
         ref.watch(settingsProvider).defaultBreakMinutes;
+    final DateTime? selectedDay = ref.watch(workLogSelectedDayProvider);
 
     return PageBody(
       child: ListView(
@@ -70,8 +71,8 @@ class WorkLogScreen extends ConsumerWidget {
                         padding: EdgeInsets.all(24),
                         child: Center(child: CircularProgressIndicator()),
                       )
-                    : _calendar(
-                        month, byDate, missions, ref, context, fallbackBreak),
+                    : _calendar(month, byDate, missions, ref, context,
+                        fallbackBreak, selectedDay),
               ],
             ),
           ),
@@ -115,6 +116,7 @@ class WorkLogScreen extends ConsumerWidget {
     WidgetRef ref,
     BuildContext context,
     int fallbackBreak,
+    DateTime? selectedDay,
   ) {
     final int leading = persianWeekdayIndex(month.firstDay);
     final int total = leading + month.length;
@@ -137,6 +139,8 @@ class WorkLogScreen extends ConsumerWidget {
         final WorkDay? entry = byDate[dateKey(date)];
         final bool friday = persianWeekdayIndex(date) == 6;
         final Mission? mission = _missionFor(missions, date);
+        final bool selected = selectedDay != null &&
+            dateKey(selectedDay) == dateKey(date);
         return _DayCell(
           date: date,
           dayNumber: dayNumber,
@@ -144,6 +148,7 @@ class WorkLogScreen extends ConsumerWidget {
           friday: friday,
           mission: mission,
           fallbackBreak: fallbackBreak,
+          selected: selected,
           onTap: () => showDayEntrySheet(context, date),
         );
       },
@@ -262,6 +267,7 @@ class _DayCell extends StatelessWidget {
     required this.friday,
     required this.mission,
     required this.fallbackBreak,
+    required this.selected,
     required this.onTap,
   });
 
@@ -271,6 +277,7 @@ class _DayCell extends StatelessWidget {
   final bool friday;
   final Mission? mission;
   final int fallbackBreak;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
@@ -321,7 +328,10 @@ class _DayCell extends StatelessWidget {
         child: Container(
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: border),
+            border: Border.all(
+              color: selected ? palette.primary : border,
+              width: selected ? 2 : 1,
+            ),
           ),
           padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 2),
           child: Column(

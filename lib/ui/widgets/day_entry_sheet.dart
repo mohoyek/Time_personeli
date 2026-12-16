@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
+import '../../core/form_save_registry.dart';
 import '../../core/labels.dart';
 import '../../models/app_settings.dart';
 import '../../models/mission.dart';
@@ -54,11 +55,13 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   @override
   void initState() {
     super.initState();
+    FormSaveRegistry.register(this, _saveForm);
     _load();
   }
 
   @override
   void dispose() {
+    FormSaveRegistry.unregister(this);
     _regular.dispose();
     _overtime.dispose();
     _night.dispose();
@@ -144,6 +147,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   }
 
   Future<void> _saveForm() async {
+    if (_saving || _loading) return;
     final AppSettings settings = ref.read(settingsProvider);
     final bool hasClock = _clockIn != null && _clockOut != null;
     final bool attendanceRow = settings.usesAttendance && hasClock;
@@ -474,6 +478,8 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       controller: controller,
       keyboardType: TextInputType.number,
       textAlign: TextAlign.center,
+      textInputAction: TextInputAction.next,
+      onSubmitted: (_) => FocusScope.of(context).nextFocus(),
       inputFormatters: const <TextInputFormatter>[ThousandsInputFormatter()],
       decoration: InputDecoration(labelText: label, hintText: '۰'),
     );
@@ -487,6 +493,8 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       controller: controller,
       keyboardType: const TextInputType.numberWithOptions(decimal: true),
       textAlign: TextAlign.center,
+      textInputAction: TextInputAction.next,
+      onSubmitted: (_) => FocusScope.of(context).nextFocus(),
       inputFormatters: const <TextInputFormatter>[
         ThousandsInputFormatter(decimals: 2),
       ],

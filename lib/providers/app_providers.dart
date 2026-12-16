@@ -55,6 +55,14 @@ final Provider<PrintingService> printingServiceProvider =
 final StateProvider<JalaliMonth> selectedMonthProvider =
     StateProvider<JalaliMonth>((Ref ref) => JalaliMonth.current());
 
+/// Bumped by Ctrl+F so the work log expands and focuses its search field.
+final StateProvider<int> searchFocusRequestProvider =
+    StateProvider<int>((Ref ref) => 0);
+
+/// Day highlighted by the arrow-key shortcuts in the work-log calendar.
+final StateProvider<DateTime?> workLogSelectedDayProvider =
+    StateProvider<DateTime?>((Ref ref) => null);
+
 final StateNotifierProvider<SettingsController, AppSettings>
     settingsProvider =
     StateNotifierProvider<SettingsController, AppSettings>(
