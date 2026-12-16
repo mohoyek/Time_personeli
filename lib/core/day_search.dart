@@ -40,12 +40,11 @@ bool matchesDaySearch(
   final int? typedDay = int.tryParse(dayLatin);
   if (typedDay != null && typedDay == dayNumber) return true;
 
+  // Only Jalali date text is matched; the Gregorian storage key must not
+  // match a Persian day number (for example 6 in 2025-11-26).
   final List<String> dateTexts = <String>[
     formatDate(date),
     formatDateLong(date),
-    dateKey(date),
-    toLatinDigits(formatDate(date)),
-    toLatinDigits(formatDateLong(date)),
   ];
   for (final String text in dateTexts) {
     if (normaliseSearchText(text).contains(q)) return true;
