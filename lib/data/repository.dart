@@ -48,6 +48,28 @@ class Repository {
     });
   }
 
+  /// Saves one key/value row in the existing `settings` table. No schema
+  /// change is needed because the table is key/value.
+  Future<void> saveSetting(String key, String value) async {
+    await db.insert(
+      'settings',
+      <String, Object?>{'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<String?> readSetting(String key) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'settings',
+      columns: <String>['value'],
+      where: 'key = ?',
+      whereArgs: <Object?>[key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
   // ---------------------------------------------------------------------
   // Law versions
   // ---------------------------------------------------------------------

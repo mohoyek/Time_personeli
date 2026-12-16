@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../data/app_database.dart';
+import '../core/month_navigation.dart';
 import '../data/repository.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
@@ -79,7 +80,15 @@ class SettingsController extends StateNotifier<AppSettings> {
   Future<void> _load() async {
     final AppSettings loaded =
         await _ref.read(repositoryProvider).loadSettings();
-    if (mounted) state = loaded;
+    if (!mounted) return;
+    state = loaded;
+    // Restore the last opened month on app start. Missing or invalid values
+    // fall back to the current Jalali month.
+    final JalaliMonth restored = monthFromSetting(
+      loaded.lastOpenedYearMonth,
+      fallback: JalaliMonth.current(),
+    );
+    _ref.read(selectedMonthProvider.notifier).state = restored;
   }
 
   Future<void> save(AppSettings next) async {
@@ -147,6 +156,15 @@ final FutureProvider<PayrollResult> monthTotalsProvider =
   final JalaliMonth month = ref.watch(selectedMonthProvider);
   return ref.watch(monthPayrollServiceProvider).calculate(month);
 });
+
+/// Changes the selected month and saves it in the existing settings table so
+/// the work log reopens on the same month after a restart.
+Future<void> selectMonth(WidgetRef ref, JalaliMonth month) async {
+  ref.read(selectedMonthProvider.notifier).state = month;
+  await ref
+      .read(repositoryProvider)
+      .saveSetting(lastOpenedMonthKey, month.key);
+}
 
 /// Invalidates everything that depends on the current month's data.
 void refreshMonthData(WidgetRef ref) {

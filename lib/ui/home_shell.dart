@@ -161,8 +161,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
 
   void _moveMonth(int delta) {
     final JalaliMonth month = ref.read(selectedMonthProvider);
-    ref.read(selectedMonthProvider.notifier).state =
-        delta < 0 ? month.previous : month.next;
+    selectMonth(ref, delta < 0 ? month.previous : month.next);
   }
 
   void _moveDay(int delta) {
@@ -176,8 +175,7 @@ class _HomeShellState extends ConsumerState<HomeShell> {
     );
     ref.read(workLogSelectedDayProvider.notifier).state = target;
     if (!month.contains(target)) {
-      ref.read(selectedMonthProvider.notifier).state =
-          JalaliMonth.fromDate(target);
+      selectMonth(ref, JalaliMonth.fromDate(target));
     }
   }
 

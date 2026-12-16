@@ -34,15 +34,17 @@ class MonthSelector extends ConsumerWidget {
           IconButton(
             tooltip: 'ماه قبل',
             visualDensity: VisualDensity.compact,
-            onPressed: () => ref.read(selectedMonthProvider.notifier).state =
-                month.previous,
+            onPressed: () {
+              selectMonth(ref, month.previous);
+            },
             icon: const Icon(Icons.chevron_right),
           ),
           Expanded(
             child: InkWell(
               borderRadius: BorderRadius.circular(8),
-              onTap: () => ref.read(selectedMonthProvider.notifier).state =
-                  JalaliMonth.current(),
+              onTap: () {
+                selectMonth(ref, JalaliMonth.current());
+              },
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Column(
@@ -72,9 +74,24 @@ class MonthSelector extends ConsumerWidget {
           IconButton(
             tooltip: 'ماه بعد',
             visualDensity: VisualDensity.compact,
-            onPressed: () => ref.read(selectedMonthProvider.notifier).state =
-                month.next,
+            onPressed: () {
+              selectMonth(ref, month.next);
+            },
             icon: const Icon(Icons.chevron_left),
+          ),
+          Tooltip(
+            message: 'رفتن به ماه جاری',
+            child: TextButton(
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                visualDensity: VisualDensity.compact,
+              ),
+              onPressed: () {
+                selectMonth(ref, JalaliMonth.current());
+              },
+              child: const Text('امروز', style: TextStyle(fontSize: 11.5)),
+            ),
           ),
         ],
       ),

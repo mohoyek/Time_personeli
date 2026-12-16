@@ -208,7 +208,7 @@ class _WorkLogScreenState extends ConsumerState<WorkLogScreen> {
   }
 
   void _jumpToToday(WidgetRef ref) {
-    ref.read(selectedMonthProvider.notifier).state = JalaliMonth.current();
+    selectMonth(ref, JalaliMonth.current());
   }
 
   Widget _searchResults(
