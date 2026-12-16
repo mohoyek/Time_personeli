@@ -134,15 +134,39 @@ jobs:
           path: build/app/outputs/flutter-apk/app-debug.apk
           if-no-files-found: error
 
-      # No keystore is committed, so the generated Gradle project signs the
-      # release build with the debug key. CI release APK is debug-signed. For
-      # distribution, sign with your own keystore (android/key.properties).
+      # Opt-in release signing. The android/ runner is generated, so the
+      # signing hook is added to the generated Gradle file on the runner. With
+      # all four secrets the release APK is signed with the upload keystore;
+      # without them it falls back to the debug key.
+      - name: Configure Android signing
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          python3 tool/configure_android_signing.py patch
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ] && [ -n "$ANDROID_KEYSTORE_PASSWORD" ] && [ -n "$ANDROID_KEY_ALIAS" ] && [ -n "$ANDROID_KEY_PASSWORD" ]; then
+            echo "Signing secrets configured; producing signed release APK."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+            python3 tool/configure_android_signing.py write-properties "$RUNNER_TEMP/keystore.jks"
+            echo "SIGNED_RELEASE=true" >> "$GITHUB_ENV"
+          else
+            echo "Signing secrets not configured; producing debug-signed release APK."
+            echo "SIGNED_RELEASE=false" >> "$GITHUB_ENV"
+          fi
+
       - name: Build Android release APK
         run: flutter build apk --release
 
       - name: Upload Android release APK
         uses: actions/upload-artifact@v4
         with:
-          name: android-apk-release
+          name: ${{ env.SIGNED_RELEASE == 'true' && 'android-apk-release-signed' || 'android-apk-release' }}
           path: build/app/outputs/flutter-apk/app-release.apk
           if-no-files-found: error
+
+      - name: Remove temporary signing files
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks" android/key.properties
