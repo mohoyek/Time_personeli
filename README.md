@@ -499,6 +499,11 @@ start, not database work. Section 14 says what could not be measured.
 | Custom benefit | In «حقوق» press «افزودن مزایا», add a benefit with both checkboxes: it must appear in gross/insurance/tax and in PDF/Excel after recalculation |
 | Custom deduction | Press «افزودن کسورات», add a deduction: only net pay must drop; delete it and recalculate: it must disappear |
 | Old backup | Restore a backup made before this version: the data must open and overtime must show in minutes |
+| Windows shortcuts | On Windows, try Ctrl+N, Ctrl+S, Ctrl+F, Ctrl+E, Ctrl+, (comma), Esc and the arrow keys in «کارکرد»; Ctrl+S must not save while no form is open |
+| Search empty state | In «کارکرد», open search and type a word with no match: the list must show «موردی پیدا نشد»; clear must restore the calendar |
+| Quick settings in dark mode | Switch to dark mode, open «تنظیمات سریع» from the dashboard, toggle each option: each change must show «ذخیره شد» and stay readable |
+| Copy from previous day | Open a day after a saved day, press «کپی از روز قبل»: fields must fill, the note must stay empty, and Save must still be pressed by hand |
+| Month navigation restore | Open a month other than the current month, close the app, reopen: the same month must open. Press «امروز» to return |
 
 ---
 
@@ -818,3 +823,46 @@ Run before sharing a release:
 - [ ] Make a backup, delete the database with the app closed, restore the backup, and
       check the data.
 - [ ] Verify the real 1404 rule values in «قوانین» against the official circulars.
+- [ ] On Windows, check the keyboard shortcuts table below and the «میان‌برهای صفحه‌کلید» dialog in Settings.
+- [ ] Check search empty state («موردی پیدا نشد») and clear in «کارکرد».
+- [ ] Check quick settings toggles in dark mode.
+- [ ] Check «کپی از روز قبل» in the day sheet.
+- [ ] Check that the last-opened month is restored after a restart.
+
+---
+
+## 29. Keyboard shortcuts (Windows)
+
+The app registers global shortcuts at the root. Text fields keep their typing; only Ctrl+S, Esc and Enter work inside a text field. The same list is available in «تنظیمات ← میان‌برهای صفحه‌کلید».
+
+| Keys | Action |
+| --- | --- |
+| ← / → | Previous / next day in the work-log calendar |
+| ↑ / ↓ | Previous / next month in the work-log calendar |
+| Ctrl + S | Save the open day sheet (no-op when no form is open) |
+| Ctrl + N | Open the day sheet for today |
+| Ctrl + F | Open and focus the work-log search field |
+| Ctrl + E | Open «گزارش‌ها و خروجی» |
+| Ctrl + , | Open «تنظیمات» |
+| Esc | Close the current sheet or dialog without saving |
+| Enter | Go to the next field in the day sheet (does not save) |
+
+The mapping lives in `lib/core/shortcuts.dart` (`mapShortcut`) and is covered by unit tests.
+
+## 30. Search in the work log
+
+The «کارکرد» screen has an expandable search field (search icon, or Ctrl+F). It filters the visible days of the **current Jalali month** by note text (contains, case-insensitive, Persian-aware), mission destination, leave type label, Jalali day number, or the full Jalali date. Non-matching day markers are hidden, and a compact results list appears below the calendar. The clear button resets the filter. When nothing matches, the list shows «موردی پیدا نشد».
+
+Cross-month search is **future work**; this task covers the current month only. The predicate is `matchesDaySearch` in `lib/core/day_search.dart` and has unit tests.
+
+## 31. Quick settings
+
+The dashboard app bar has a Settings icon (one tap to «تنظیمات») and a sliders icon that opens the «تنظیمات سریع» bottom sheet. It has three controls: «متأهل» (`is_married`), «حالت ثبت» («دستی» / «شناور», `work_entry_mode`) and «حالت اضافه‌کاری» («قانون کار» / «ثابت ساعتی», `overtime_mode`). Each change saves at once and shows «ذخیره شد». A hint in the sheet says «محاسبات ذخیره‌شده تغییر نمی‌کنند»: these toggles **do not recalculate or rewrite saved months**. Full settings remain in the Settings screen.
+
+## 32. Copy from previous day
+
+The day sheet has a «کپی از روز قبل» action. It fills regular hours, overtime minutes, night shift, break, leave type and mission selection from the previous calendar day. In attendance («شناور») mode it also copies clock-in, clock-out and break minutes. The **note field is not copied** (shown in the tooltip and inline hint). Nothing is saved until the user presses «ذخیره». When the previous day has no row, the action is disabled and its tooltip says «روز قبل ثبت نشده است». The lookup is `Repository.workDayBefore` (with `previousDayDate`) and is tested, including the cross-month boundary.
+
+## 33. Month navigation
+
+The month header has previous/next month buttons and an «امروز» button that jumps to the current Jalali month. The last-opened month is stored in the existing key/value `settings` table under `last_opened_year_month`: **no schema change and no migration** are needed. On app start the stored month is restored; if the value is missing or invalid, the app uses the current Jalali month. The arrow-key shortcuts map to these month buttons, and the month is saved whenever the user changes it.
