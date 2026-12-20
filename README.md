@@ -239,6 +239,10 @@ test/
   unpaid_leave_test.dart    unpaid leave deduction and base reduction
   leave_report_test.dart    yearly leave report filtering and balance
   migration_v7_test.dart    schema 7 interval migration, old snapshots, idempotency
+  migration_v8_test.dart    schema 8 shift_type migration, old snapshots, idempotency
+  backup_location_test.dart Android backup folder selection, probe and fallback
+  day_entry_sheet_test.dart floating/manual row visibility and shift selector
+  shift_work_test.dart      shift work parameters, payroll, snapshot, PDF/Excel
   export_adjustments_test.dart PDF/Excel intervals and unpaid leave line
   pdf_report_test.dart      PDF report content and generation tests
   pdf_text_shaper_test.dart ZWNJ and Persian shaping tests
@@ -266,7 +270,7 @@ Only **Vazirmatn Regular and Bold** are embedded; no other weight is listed in
 | Table | Purpose |
 | --- | --- |
 | `law_versions` | one row per rule version: `label`, `effective_from`, full `parameters` JSON (including marriage allowance and fixed benefits), `note`, `created_at` |
-| `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `is_holiday`, `leave_type`, `mission_id`, `note` (the old clock columns stay in the table for old data; new floating rows use `work_intervals`) |
+| `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `shift_type` (`null`/`none`, `morning`, `evening`, `night`), `is_holiday`, `leave_type`, `mission_id`, `note` (the old clock columns stay in the table for old data; new floating rows use `work_intervals`) |
 | `work_intervals` | floating-mode intervals per day: `work_date` (same date key as `work_days`), `start_minutes`, `end_minutes`, `break` is still the day-level `work_days.break_minutes`, `created_at`; index `idx_work_intervals_date` |
 | `missions` | `start_date`, `end_date`, `days`, `destination`, `allowance_per_day_rial`, `note` |
 | `monthly_calcs` | one row per Jalali month: rule version id + label, **full parameter snapshot**, computed result JSON (including benefit and adjustment snapshot), `computed_at` |
@@ -278,7 +282,7 @@ marriage allowance, fixed benefits, monthly adjustments, labels and migration no
 
 ### Schema migrations
 
-`AppInfo.schemaVersion` is now **7**. Version 1 is the MVP baseline; the full history is in
+`AppInfo.schemaVersion` is now **8**. Version 1 is the MVP baseline; the full history is in
 section 20.
 
 * **Version 2** adds the appearance setting. `settings` is a key/value table, so no column
@@ -292,6 +296,9 @@ section 20.
   interval exists yet (`NOT EXISTS` guard), and inserts `annual_leave_days = 26` once with
   `ConflictAlgorithm.ignore`. Running the migration again creates no duplicates and never
   touches `monthly_calcs`. Old snapshots keep their original numbers.
+* **Version 8** adds the nullable `work_days.shift_type` column. The step checks the
+  column first (`_columnExists`), so it is safe to run twice. Old rows keep `NULL` (no
+  shift work), and `monthly_calcs` is never touched.
 
 **Rule immutability.** Editing rules always inserts a new `law_versions` row. A saved
 `monthly_calcs` row keeps its own copy of the parameters and result. Therefore reprinting
@@ -313,7 +320,8 @@ hourlyRate = dailyRate / standardDailyHours                (default 7.33)
 
 overtimePay       = overtimeHours * hourlyRate * overtimeMultiplier        (mode law, default 1.4)
                     overtimeHours * fixed_overtime_hourly_rate              (mode fixed_hourly)
-nightShiftPay     = nightHours    * hourlyRate * nightShiftExtraRate      (default 35%)
+nightShiftPay     = nightHours    * hourlyRate * nightShiftExtraRate      (legacy, default 35%)
+shiftWorkPay      = workedHours   * hourlyRate * shiftWork*Rate          (fraction; 0.20 = 20%)
 holidayPay        = holidayRegularHours * hourlyRate * holidayExtraRate   (default 40%)
 seniorityPay      = baseMonthlySalary * seniorityAnnualRate * seniorityYears
 missionPay        = missionDays * (mission.allowancePerDay ?? missionAllowancePerDayRial)
@@ -321,7 +329,7 @@ marriagePay       = marriageAllowance if is_married and amount > 0 else 0
 
 monthBenefits     = marriagePay + applied fixed benefits + custom benefits
 gross             = base + seniority + housing + food + overtime
-                    + night + holiday + mission + monthBenefits
+                    + night + shiftWork + holiday + mission + monthBenefits
 grossAfterUnpaid  = gross - unpaidLeaveDeduction
 insuranceBase     = max(0, sum of insurable parts of grossAfterUnpaid
                     (mission is never insurable; each benefit follows its own
@@ -337,6 +345,14 @@ netPay            = gross - (insuranceEmployee + tax + unpaidLeaveDeduction + cu
 
 Custom deductions are taken from net pay only: they are not in the insurance or tax base.
 All existing rule parameter values are unchanged.
+
+**Shift work (نوبت‌کاری)** is enabled per rule version with `shift_work_enabled` and three
+rates (`shift_work_morning_rate`, `shift_work_evening_rate`, `shift_work_night_rate`),
+stored as fractions like the legacy night-shift rate. For a day with a shift type, base
+hours are the manual regular hours, or the interval sum minus break for a floating day.
+Shift work pay enters gross and the insurance/tax base the same way as the legacy night
+shift allowance. The legacy `night_hours` / `nightShiftExtraRate` formula stays readable
+and unchanged for old data and old snapshots.
 
 **Mission days** come from the `missions` table, clipped to the selected month. A day also
 counts as a mission day when its `work_day.mission_id` is set but the mission record is gone.
@@ -641,9 +657,10 @@ properties file at the end of the job.
 The app has two ways to fill a day; the mode is a setting, the stored rows are not
 converted by it.
 
-* **دستی (manual)** — the default. You type regular hours, overtime minutes and night
-  hours. Nothing else changes. The day sheet has the input fields only (regular hours,
-  overtime minutes, night shift, holiday toggle, leave, mission, note) and the Save
+* **دستی (manual)** — the default. You type regular hours and overtime minutes, plus a
+  shift-work selector when shift work is enabled in the rules. The old night-shift
+  numeric input is removed. The day sheet has the input fields only (regular hours,
+  overtime minutes, shift selector, holiday toggle, leave, mission, note) and the Save
   button; the old shortcut preset chips were removed.
 * **شناور (attendance)** — the label is «شناور»; the internal id stays `attendance`.
   A day holds a list of intervals in the new `work_intervals` table
@@ -655,7 +672,10 @@ converted by it.
   never auto-computed into the break.
   Worked minutes = sum of raw interval durations (an overnight interval with end < start
   adds 1440) minus the day-level break, clamped at >= 0. The live preview uses
-  `formatMinutes` («۲ ساعت و ۲۰ دقیقه»).
+  `formatMinutes` («۲ ساعت و ۲۰ دقیقه»). In floating mode the day sheet hides the manual
+  numeric row: «ساعت عادی», «اضافه‌کاری (دقیقه)» and the old «شب‌کاری» input are not
+  rendered. The shift-work selector is shown in both modes when `shift_work_enabled` is
+  true and hidden when it is false.
   Validation shows Persian errors for an empty/incomplete interval, start == end, times
   outside 00:00–23:59 and overlapping intervals in the same day (including overlaps across
   midnight). An overnight interval is allowed and shows «شیفت شب». A day over 16 hours still
@@ -671,9 +691,10 @@ Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری�
   schema 7; the old clock columns stay in the table but new logic/UI ignores them when
   intervals exist. The migration is idempotent (a `NOT EXISTS` guard prevents duplicates).
 * A row **without** intervals or legacy clock times is a manual row, even if the app is
-  now in floating mode. In floating mode such a row still shows its hour fields, so its
-  data stays editable. Manual overtime is still entered directly in minutes and is never
-  altered by required hours.
+  now in floating mode. A loaded manual row with hours keeps its manual fields editable,
+  so a mixed month still works; brand-new days in floating mode show only the interval
+  editor. Manual overtime is still entered directly in minutes and is never altered by
+  required hours.
 * A month can therefore mix both kinds of rows. Payroll handles each row by its own type.
 
 ## 17. Units
@@ -743,7 +764,7 @@ to write a new snapshot.
 
 ## 20. Migration notes
 
-Schema history (`AppInfo.schemaVersion` = **7**):
+Schema history (`AppInfo.schemaVersion` = **8**):
 
 | Version | Change |
 | --- | --- |
@@ -754,6 +775,7 @@ Schema history (`AppInfo.schemaVersion` = **7**):
 | 5 | `work_days.clock_in_minutes`, `clock_out_minutes`, `break_minutes` and the attendance settings |
 | 6 | `monthly_adjustments` table; settings keys `overtime_mode`, `fixed_overtime_hourly_rate`, `is_married` |
 | 7 | `work_intervals` table + `idx_work_intervals_date` index; legacy clock-in/out rows copied into one interval; `annual_leave_days = 26` setting inserted when missing |
+| 8 | `work_days.shift_type` nullable column for shift work |
 
 The hours column is **dropped**: the table is rebuilt (rows copied with
 `round(hours × 60)`), because older Android SQLite builds do not support
@@ -775,6 +797,14 @@ key/value `settings` table (`monthly_required_minutes_<YYYY-MM>`), so no column 
 added for them. Old snapshots without the new required fields keep their stored numbers and
 decode the missing fields as 0. `annual_leave_days` defaults to 26 and existing values are
 preserved (`ConflictAlgorithm.ignore`).
+
+**Schema 8 (shift work).** `work_days.shift_type` is added with a column-exists guard;
+old rows default to `NULL`/no shift. Shift-work parameters live in `law_versions.parameters`
+and `monthly_calcs.parameters` JSON (`shift_work_enabled` and the three rates), while the
+result snapshot stores the enabled flag, rates, totals and per-day `shift_type`. Old
+snapshots without these fields decode as disabled/0/empty and keep their original legacy
+`nightShiftPayRial` numbers. This step never rewrites old `monthly_calcs` rows and is
+safe to run twice.
 
 **Restore of an old backup**: restore is allowed. The zip's `database.db` is written over
 the current file and reopened, which runs the same migrations as a normal app start. A
@@ -887,6 +917,22 @@ Run before sharing a release:
 - [ ] Install the Android APK and smoke-test the app.
 - [ ] Make a backup, delete the database with the app closed, restore the backup, and
       check the data.
+- [ ] On Android 11+: open «پشتیبان‌گیری و بازیابی», check that the default path is the
+      app-specific `Android/data/<package>/files/backups` folder, create a manual backup,
+      use «اشتراک‌گذاری آخرین بکاپ», then restore from a `.zip` file with the document
+      picker. Check that no storage root/protected folder is offered as a writable path.
+      On Windows: change the backup folder, confirm a bad path is rejected by the write
+      probe, and confirm the fallback warning appears.
+- [ ] Day sheet in floating mode: confirm «ساعت عادی», «اضافه‌کاری (دقیقه)» and the old
+      «شب‌کاری» input are hidden; interval list, break, holiday, leave, mission, note and
+      save remain.
+- [ ] Day sheet in manual mode: confirm regular hours, overtime and the «نوبت‌کاری»
+      selector appear; confirm the selector is hidden when shift work is disabled in the
+      rules.
+- [ ] With shift work enabled in «قوانین», save morning/evening/night days and check the
+      shift-work line in the payroll screen, payslip PDF and Excel, and the shift-type
+      column/row in the attendance PDF and Excel. Reopen an old saved month and confirm its
+      numbers, including legacy night shift, did not change.
 - [ ] Verify the real 1404 rule values in «قوانین» against the official circulars.
 
 ## 29. Leave balance and unpaid deduction
@@ -923,3 +969,65 @@ In «گزارش‌ها» → «گزارش مرخصی» (no PDF/Excel export for 
   with more than zero).
 * Sick and unpaid days are not included in «استفاده‌شده» or the remaining balance. No hourly
   leave and no carry-over are added.
+
+## 31. Android backup (Scoped Storage)
+
+Android 11+ blocks raw file access to the storage root and protected top-level folders such
+as the download root or some `Android/data` parents. The system folder picker shows
+«نمی‌توانید از این پوشه استفاده کنید» for these folders.
+
+* **Default destination:** the app-specific external directory
+  `getExternalStorageDirectory()/backups`, i.e.
+  `Android/data/<package>/files/backups`. It needs no storage permission, survives app
+  restarts and is visible through a file manager or USB. It is created on demand.
+* **Windows:** keeps the existing user-selected folder behaviour; an empty setting uses
+  `Documents/TimePersoneliBackups`. The picker validates the chosen folder with a
+  `.write_test` write/delete probe before saving. If the folder is not writable, the app
+  keeps the old setting and shows a Persian error.
+* **Android picker guidance:** the «تغییر مسیر» folder button is hidden on Android; the
+  Settings and Backup screens show the resolved app-specific path instead, with
+  «کپی مسیر», «اشتراک‌گذاری آخرین بکاپ» and «بازگرداندن به مسیر پیش‌فرض». This avoids
+  pretending that arbitrary SAF/raw paths will keep working after a restart. If an old
+  version saved a raw custom folder, the app detects it, falls back to the app-specific
+  folder and shows a Persian warning; the warning is also stored under the `backup_warning`
+  setting so the daily auto backup can report it.
+* **Restore:** «بازیابی از فایل» uses `file_picker.pickFiles` (the document picker), which
+  works without folder restrictions. It still creates a safety backup first.
+* **Auto backup:** uses the same resolved folder every day, prunes to the newest 10 zips,
+  and works after restart. If a previously saved folder becomes unwritable, it falls back
+  to the default folder and records the warning instead of crashing.
+* **Export/share:** manual backups show a snackbar with the written path and a
+  «اشتراک‌گذاری» action; Android Settings also has «اشتراک‌گذاری آخرین بکاپ» through
+  `share_plus`, so the zip can be sent to Files, Drive or another app.
+
+## 32. Shift work (نوبت‌کاری)
+
+Shift work replaces the old per-day night-shift input without deleting legacy data.
+
+* **Rules screen:** «قوانین» has a «نوبت‌کاری» section with the checkbox
+  «فعال بودن نوبت‌کاری». When it is checked, three percentage fields appear:
+  «فوق‌العاده نوبت‌کاری صبح‌کاری», «فوق‌العاده نوبت‌کاری عصرکاری» and
+  «فوق‌العاده نوبت‌کاری شب‌کاری». Values are fractions of the hourly base wage, the same
+  convention as the legacy night-shift rate (for example 20% is stored as `0.20`).
+  Negative values are rejected. The old `nightShiftExtraRate`, `nightShiftStartHour` and
+  `nightShiftEndHour` fields stay in the JSON model and old snapshots but are hidden from
+  the new editor and marked «قدیمی» in the version details.
+* **Day sheet:** when shift work is enabled, a «نوبت‌کاری» dropdown offers «بدون نوبت»,
+  «صبح‌کاری», «عصرکاری» and «شب‌کاری». It appears in manual and floating modes; when
+  disabled it is hidden and no shift pay is calculated. The value is stored in
+  `work_days.shift_type` (`morning`, `evening`, `night`; `NULL` means none).
+* **Calculation:** shift pay = `workedHours × hourlyRate × rate`. Worked hours are the
+  manual regular hours, or the sum of floating intervals minus break. Overtime is not
+  included in the shift base. Shift pay is added to gross and enters the insurance and
+  tax bases exactly like the legacy night shift allowance. Legacy `night_hours` entries
+  keep their old formula and rate.
+* **Payslip/PDF/Excel:** when shift pay is above 0, the payslip and payroll screen show a
+  «فوق‌العاده نوبت‌کاری» earning line. The attendance PDF adds a «نوبت‌کاری» column only
+  when shift work is enabled; Excel adds the shift-type column and the shift-work summary
+  row with numeric cells. Displayed rows still sum to gross/total deductions and
+  `net = gross − deductions`.
+* **Snapshot:** `monthly_calcs.parameters` stores `shift_work_enabled` and the three rates;
+  `monthly_calcs.result` stores `shift_work_enabled`, the rates, totals and per-day
+  `shift_work_days` (`date`, `shift_type`). Old snapshots without these fields decode as
+  disabled with 0 rates and empty days, and keep their original `nightShiftPayRial` and
+  totals.

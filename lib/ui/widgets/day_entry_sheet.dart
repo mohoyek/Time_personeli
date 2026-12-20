@@ -638,7 +638,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
       value: _shift,
       decoration: const InputDecoration(
         labelText: 'نوبت‌کاری',
-        helperText: 'فوڒ‌العاده نوبت‌کاری بر اساس ساعت کارکرد روز حساب می‌شود',
+        helperText: 'فوق‌العاده نوبت‌کاری بر اساس ساعت کارکرد روز حساب می‌شود',
       ),
       items: ShiftType.values
           .map(
