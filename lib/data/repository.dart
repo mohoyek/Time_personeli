@@ -355,6 +355,16 @@ class Repository {
     }
   }
 
+  /// All work-log rows with a leave type, used by the yearly leave report.
+  Future<List<WorkDay>> workDaysWithLeave() async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'work_days',
+      where: 'leave_type IS NOT NULL',
+      orderBy: 'date ASC',
+    );
+    return rows.map(WorkDay.fromDbMap).toList(growable: false);
+  }
+
   Future<void> deleteWorkDay(DateTime date) async {
     final String key = dateKey(date);
     await db.transaction((Transaction txn) async {

@@ -112,6 +112,12 @@ final FutureProvider<List<Mission>> monthMissionsProvider =
       .missionsBetween(month.firstDay, month.lastDay);
 });
 
+/// All leave rows, used by the yearly leave report.
+final FutureProvider<List<WorkDay>> leaveDaysProvider =
+    FutureProvider<List<WorkDay>>(
+  (Ref ref) => ref.watch(repositoryProvider).workDaysWithLeave(),
+);
+
 /// Custom benefits and deductions of the selected month.
 final FutureProvider<List<MonthlyAdjustment>> monthAdjustmentsProvider =
     FutureProvider<List<MonthlyAdjustment>>((Ref ref) {
@@ -148,6 +154,7 @@ void refreshMonthData(WidgetRef ref) {
   ref.invalidate(monthCalcProvider);
   ref.invalidate(liveResultProvider);
   ref.invalidate(monthTotalsProvider);
+  ref.invalidate(leaveDaysProvider);
 }
 
 /// Invalidates all list providers (missions list, rules list).
