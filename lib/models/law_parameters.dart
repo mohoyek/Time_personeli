@@ -86,6 +86,10 @@ class LawParameters {
     this.fixedBenefit2AmountRial = 0,
     this.fixedBenefit2Insurable = false,
     this.fixedBenefit2Taxable = true,
+    this.shiftWorkEnabled = false,
+    this.shiftWorkMorningRate = 0,
+    this.shiftWorkEveningRate = 0,
+    this.shiftWorkNightRate = 0,
   });
 
   // --- Earnings ---
@@ -138,6 +142,18 @@ class LawParameters {
   final bool fixedBenefit2Insurable;
   final bool fixedBenefit2Taxable;
 
+  // --- Shift work (نوبتکاری) ---
+
+  /// When false, no shift work allowance is paid and the day-sheet selector
+  /// is hidden. Old snapshots default to false.
+  final bool shiftWorkEnabled;
+
+  /// Extra rate as a fraction of the hourly base wage (0.20 = 20%), the same
+  /// convention as [nightShiftExtraRate]. Applied to the day's worked hours.
+  final double shiftWorkMorningRate;
+  final double shiftWorkEveningRate;
+  final double shiftWorkNightRate;
+
   /// Default starting values. These are placeholders based on the Iranian
   /// labour law structure; the owner must review them in the Rules screen.
   factory LawParameters.initial() => const LawParameters(
@@ -182,14 +198,12 @@ class LawParameters {
         hint: 'معمولاً ۷.۳۳ ساعت'),
     ParamField('overtimeMultiplier', 'ضریب اضافه‌کاری', ParamKind.factor,
         hint: 'مثلاً ۱.۴'),
-    ParamField('nightShiftExtraRate', 'فوق‌العاده شب‌کاری',
-        ParamKind.percent),
+    // Legacy night shift parameters stay in the model and JSON for old
+    // snapshots, but are hidden from the new rules editor.
     ParamField('holidayExtraRate', 'فوق‌العاده کار در تعطیل',
         ParamKind.percent),
     ParamField('maxOvertimeHoursPerDay', 'سقف اضافه‌کاری روزانه',
         ParamKind.hours),
-    ParamField('nightShiftStartHour', 'شروع شب‌کاری (ساعت)', ParamKind.integer),
-    ParamField('nightShiftEndHour', 'پایان شب‌کاری (ساعت)', ParamKind.integer),
     ParamField('employeeInsuranceRate', 'بیمه سهم کارگر', ParamKind.percent),
     ParamField('employerInsuranceRate', 'بیمه سهم کارفرما', ParamKind.percent),
     ParamField('insuranceCeilingRial', 'سقف حق بیمه (۰ = بدون سقف)',
@@ -243,6 +257,12 @@ class LawParameters {
         return seniorityYears;
       case 'paidLeaveDaysPerYear':
         return paidLeaveDaysPerYear;
+      case 'shiftWorkMorningRate':
+        return shiftWorkMorningRate;
+      case 'shiftWorkEveningRate':
+        return shiftWorkEveningRate;
+      case 'shiftWorkNightRate':
+        return shiftWorkNightRate;
       default:
         return 0;
     }
@@ -289,6 +309,12 @@ class LawParameters {
         return copyWith(seniorityYears: value.round());
       case 'paidLeaveDaysPerYear':
         return copyWith(paidLeaveDaysPerYear: value.toDouble());
+      case 'shiftWorkMorningRate':
+        return copyWith(shiftWorkMorningRate: value.toDouble());
+      case 'shiftWorkEveningRate':
+        return copyWith(shiftWorkEveningRate: value.toDouble());
+      case 'shiftWorkNightRate':
+        return copyWith(shiftWorkNightRate: value.toDouble());
       default:
         return this;
     }
@@ -327,6 +353,10 @@ class LawParameters {
     int? fixedBenefit2AmountRial,
     bool? fixedBenefit2Insurable,
     bool? fixedBenefit2Taxable,
+    bool? shiftWorkEnabled,
+    double? shiftWorkMorningRate,
+    double? shiftWorkEveningRate,
+    double? shiftWorkNightRate,
   }) =>
       LawParameters(
         baseMonthlySalaryRial:
@@ -377,6 +407,12 @@ class LawParameters {
             fixedBenefit2Insurable ?? this.fixedBenefit2Insurable,
         fixedBenefit2Taxable:
             fixedBenefit2Taxable ?? this.fixedBenefit2Taxable,
+        shiftWorkEnabled: shiftWorkEnabled ?? this.shiftWorkEnabled,
+        shiftWorkMorningRate:
+            shiftWorkMorningRate ?? this.shiftWorkMorningRate,
+        shiftWorkEveningRate:
+            shiftWorkEveningRate ?? this.shiftWorkEveningRate,
+        shiftWorkNightRate: shiftWorkNightRate ?? this.shiftWorkNightRate,
       );
 
   Map<String, dynamic> toJson() => <String, dynamic>{
@@ -413,6 +449,10 @@ class LawParameters {
         'fixed_benefit_2_amount': fixedBenefit2AmountRial,
         'fixed_benefit_2_insurable': fixedBenefit2Insurable,
         'fixed_benefit_2_taxable': fixedBenefit2Taxable,
+        'shift_work_enabled': shiftWorkEnabled,
+        'shift_work_morning_rate': shiftWorkMorningRate,
+        'shift_work_evening_rate': shiftWorkEveningRate,
+        'shift_work_night_rate': shiftWorkNightRate,
       };
 
   factory LawParameters.fromJson(Map<String, dynamic> json) {
@@ -496,6 +536,14 @@ class LawParameters {
           json['fixed_benefit_2_insurable'] as bool? ?? false,
       fixedBenefit2Taxable:
           json['fixed_benefit_2_taxable'] as bool? ?? true,
+      // Old snapshots have no shift work: disabled and zero rates.
+      shiftWorkEnabled: json['shift_work_enabled'] as bool? ?? false,
+      shiftWorkMorningRate:
+          (json['shift_work_morning_rate'] as num?)?.toDouble() ?? 0,
+      shiftWorkEveningRate:
+          (json['shift_work_evening_rate'] as num?)?.toDouble() ?? 0,
+      shiftWorkNightRate:
+          (json['shift_work_night_rate'] as num?)?.toDouble() ?? 0,
     );
   }
 
@@ -513,6 +561,11 @@ class LawParameters {
       errors.add('ساعت کاری استاندارد باید بزرگ‌تر از صفر باشد.');
     }
     if (overtimeMultiplier < 0) errors.add('ضریب اضافه‌کاری منفی است.');
+    if (shiftWorkMorningRate < 0 ||
+        shiftWorkEveningRate < 0 ||
+        shiftWorkNightRate < 0) {
+      errors.add('نرخ نوبت‌کاری نباید منفی باشد.');
+    }
     if (employeeInsuranceRate < 0 || employeeInsuranceRate > 1) {
       errors.add('نرخ بیمه کارگر باید بین ۰ و ۱۰۰ درصد باشد.');
     }

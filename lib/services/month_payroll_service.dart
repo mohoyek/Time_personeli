@@ -208,6 +208,9 @@ class AttendanceMonth {
         day.copyWith(
           regularHours: attendance.regularMinutes(dailyRequired) / 60,
           overtimeMinutes: 0,
+          // Keep the effective break on the engine row so shift work can use
+          // the full interval sum minus break without losing the default.
+          breakMinutes: day.breakMinutes ?? settings.defaultBreakMinutes,
         ),
       );
     }

@@ -5,6 +5,9 @@ import 'work_interval.dart';
 
 enum LeaveType { paid, sick, unpaid }
 
+/// Shift-work category of one day. [none] means no shift allowance.
+enum ShiftType { none, morning, evening, night }
+
 /// One day of the work log. A day is unique by [date].
 ///
 /// Overtime is stored as whole **minutes** (`overtime_minutes`). The payroll
@@ -24,6 +27,7 @@ class WorkDay {
     this.clockInMinutes,
     this.clockOutMinutes,
     this.breakMinutes,
+    this.shiftType,
     this.intervals = const <WorkInterval>[],
     required this.updatedAt,
   });
@@ -44,6 +48,9 @@ class WorkDay {
 
   /// Per-day break in minutes. Null means "use the default from settings".
   final int? breakMinutes;
+
+  /// Shift-work type of this day. Null or [ShiftType.none] means no shift.
+  final ShiftType? shiftType;
 
   /// Floating-mode intervals of this day. Empty for a manual row. The list
   /// is loaded from `work_intervals` and is not stored on the work_days row.
@@ -102,6 +109,7 @@ class WorkDay {
       missionId == null &&
       clockInMinutes == null &&
       clockOutMinutes == null &&
+      shiftType == null &&
       intervals.isEmpty &&
       note.isEmpty;
 
@@ -120,12 +128,14 @@ class WorkDay {
     int? clockInMinutes,
     int? clockOutMinutes,
     int? breakMinutes,
+    ShiftType? shiftType,
     List<WorkInterval>? intervals,
     DateTime? updatedAt,
     bool clearLeaveType = false,
     bool clearMission = false,
     bool clearAttendance = false,
     bool clearBreak = false,
+    bool clearShiftType = false,
   }) =>
       WorkDay(
         id: id ?? this.id,
@@ -143,6 +153,8 @@ class WorkDay {
             ? null
             : (clockOutMinutes ?? this.clockOutMinutes),
         breakMinutes: clearBreak ? null : (breakMinutes ?? this.breakMinutes),
+        shiftType:
+            clearShiftType ? null : (shiftType ?? this.shiftType),
         intervals: intervals ?? this.intervals,
         updatedAt: updatedAt ?? this.updatedAt,
       );
@@ -160,6 +172,7 @@ class WorkDay {
         'clock_in_minutes': clockInMinutes,
         'clock_out_minutes': clockOutMinutes,
         'break_minutes': breakMinutes,
+        'shift_type': shiftType?.name,
         'updated_at': updatedAt.toIso8601String(),
       };
 
@@ -176,6 +189,7 @@ class WorkDay {
         clockInMinutes: (map['clock_in_minutes'] as num?)?.toInt(),
         clockOutMinutes: (map['clock_out_minutes'] as num?)?.toInt(),
         breakMinutes: (map['break_minutes'] as num?)?.toInt(),
+        shiftType: shiftTypeFromName(map['shift_type'] as String?),
         updatedAt: DateTime.tryParse((map['updated_at'] as String?) ?? '') ??
             DateTime(2000),
       );

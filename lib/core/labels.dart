@@ -45,3 +45,24 @@ LeaveType? leaveTypeFromName(String? name) {
   }
   return null;
 }
+
+String shiftTypeLabel(ShiftType? type) {
+  switch (type ?? ShiftType.none) {
+    case ShiftType.none:
+      return 'بدون نوبت';
+    case ShiftType.morning:
+      return 'صبح‌کاری';
+    case ShiftType.evening:
+      return 'عصرکاری';
+    case ShiftType.night:
+      return 'شب‌کاری';
+  }
+}
+
+ShiftType? shiftTypeFromName(String? name) {
+  if (name == null || name.isEmpty || name == 'none') return null;
+  for (final ShiftType type in ShiftType.values) {
+    if (type != ShiftType.none && type.name == name) return type;
+  }
+  return null;
+}

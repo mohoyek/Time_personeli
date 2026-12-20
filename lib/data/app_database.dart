@@ -104,6 +104,7 @@ class AppDatabase {
         clock_in_minutes INTEGER,
         clock_out_minutes INTEGER,
         break_minutes INTEGER,
+        shift_type TEXT,
         updated_at TEXT NOT NULL
       )
     ''');
@@ -333,6 +334,14 @@ class AppDatabase {
         <String, Object?>{'key': 'annual_leave_days', 'value': '26'},
         conflictAlgorithm: ConflictAlgorithm.ignore,
       );
+    }
+
+    if (oldVersion < 8) {
+      // Schema 8 adds the shift-work type to work_days. Old rows stay null
+      // (no shift work). The guard makes the step safe to run twice.
+      if (!await _columnExists(db, 'work_days', 'shift_type')) {
+        await db.execute('ALTER TABLE work_days ADD COLUMN shift_type TEXT');
+      }
     }
   }
 

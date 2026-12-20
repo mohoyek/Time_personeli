@@ -19,7 +19,8 @@ class AppInfo {
   ///     settings (see `AppDatabase.migrate`).
   /// 7 = floating `work_intervals` table, legacy clock migration and the
   ///     annual leave setting default.
-  static const int schemaVersion = 7;
+  /// 8 = `work_days.shift_type` for shift work (نوبت‌کاری).
+  static const int schemaVersion = 8;
 
   /// Backup file naming prefix. Files sort lexicographically by time.
   static const String backupPrefix = 'time_personeli_backup_';

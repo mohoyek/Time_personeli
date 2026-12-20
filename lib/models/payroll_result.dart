@@ -28,6 +28,28 @@ class PayrollLine {
       );
 }
 
+/// One day's shift-work type stored in the month snapshot.
+class ShiftWorkDayRecord {
+  const ShiftWorkDayRecord({required this.date, required this.shiftType});
+
+  /// Date key in yyyy-MM-dd form.
+  final String date;
+
+  /// `morning`, `evening` or `night`.
+  final String shiftType;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        'date': date,
+        'shift_type': shiftType,
+      };
+
+  factory ShiftWorkDayRecord.fromJson(Map<String, dynamic> json) =>
+      ShiftWorkDayRecord(
+        date: (json['date'] as String?) ?? '',
+        shiftType: (json['shift_type'] as String?) ?? '',
+      );
+}
+
 /// The immutable result of a payroll calculation for one Jalali month.
 ///
 /// It is stored verbatim in `monthly_calcs.result` so an old payslip always
@@ -61,6 +83,19 @@ class PayrollResult {
     this.fixedBenefits = const <PayrollLine>[],
     this.adjustments = const <MonthlyAdjustment>[],
     this.customDeductionsRial = 0,
+    this.shiftWorkEnabled = false,
+    this.shiftWorkMorningRate = 0,
+    this.shiftWorkEveningRate = 0,
+    this.shiftWorkNightRate = 0,
+    this.shiftWorkHours = 0,
+    this.shiftWorkMorningHours = 0,
+    this.shiftWorkEveningHours = 0,
+    this.shiftWorkNightHours = 0,
+    this.shiftWorkPayRial = 0,
+    this.shiftWorkMorningPayRial = 0,
+    this.shiftWorkEveningPayRial = 0,
+    this.shiftWorkNightPayRial = 0,
+    this.shiftWorkDays = const <ShiftWorkDayRecord>[],
     required this.overtimeHours,
     required this.nightHours,
     required this.holidayHours,
@@ -138,6 +173,26 @@ class PayrollResult {
 
   /// Sum of custom deductions (kind == deduction), taken from net after tax.
   final int customDeductionsRial;
+
+  // --- Shift work snapshot ---
+
+  /// Whether shift work was enabled in the month's rule snapshot.
+  final bool shiftWorkEnabled;
+  final double shiftWorkMorningRate;
+  final double shiftWorkEveningRate;
+  final double shiftWorkNightRate;
+  final double shiftWorkHours;
+  final double shiftWorkMorningHours;
+  final double shiftWorkEveningHours;
+  final double shiftWorkNightHours;
+  final int shiftWorkPayRial;
+  final int shiftWorkMorningPayRial;
+  final int shiftWorkEveningPayRial;
+  final int shiftWorkNightPayRial;
+
+  /// Per-day shift type used in this snapshot (only when shift work is on).
+  final List<ShiftWorkDayRecord> shiftWorkDays;
+
   final double overtimeHours;
   final double nightHours;
   final double holidayHours;
@@ -253,6 +308,11 @@ class PayrollResult {
           PayrollLine(
               key: 'night', label: 'فوق‌العاده شب‌کاری',
               amountRial: nightShiftPayRial),
+        if (shiftWorkPayRial > 0)
+          PayrollLine(
+              key: 'shiftWork',
+              label: 'فوق‌العاده نوبت‌کاری',
+              amountRial: shiftWorkPayRial),
         if (holidayPayRial > 0)
           PayrollLine(
               key: 'holiday', label: 'فوق‌العاده تعطیل',
@@ -348,6 +408,21 @@ class PayrollResult {
         'adjustments':
             adjustments.map((MonthlyAdjustment a) => a.toJson()).toList(),
         'custom_deductions': customDeductionsRial,
+        'shift_work_enabled': shiftWorkEnabled,
+        'shift_work_morning_rate': shiftWorkMorningRate,
+        'shift_work_evening_rate': shiftWorkEveningRate,
+        'shift_work_night_rate': shiftWorkNightRate,
+        'shiftWorkHours': shiftWorkHours,
+        'shiftWorkMorningHours': shiftWorkMorningHours,
+        'shiftWorkEveningHours': shiftWorkEveningHours,
+        'shiftWorkNightHours': shiftWorkNightHours,
+        'shiftWorkPayRial': shiftWorkPayRial,
+        'shiftWorkMorningPayRial': shiftWorkMorningPayRial,
+        'shiftWorkEveningPayRial': shiftWorkEveningPayRial,
+        'shiftWorkNightPayRial': shiftWorkNightPayRial,
+        'shift_work_days': shiftWorkDays
+            .map((ShiftWorkDayRecord day) => day.toJson())
+            .toList(),
         'overtimeHours': overtimeHours,
         'nightHours': nightHours,
         'holidayHours': holidayHours,
@@ -422,6 +497,27 @@ class PayrollResult {
               .toList(growable: false),
       adjustments: MonthlyAdjustment.listFromJson(json['adjustments']),
       customDeductionsRial: i('custom_deductions'),
+      shiftWorkEnabled: (json['shift_work_enabled'] as bool?) ?? false,
+      shiftWorkMorningRate:
+          (json['shift_work_morning_rate'] as num?)?.toDouble() ?? 0,
+      shiftWorkEveningRate:
+          (json['shift_work_evening_rate'] as num?)?.toDouble() ?? 0,
+      shiftWorkNightRate:
+          (json['shift_work_night_rate'] as num?)?.toDouble() ?? 0,
+      shiftWorkHours: d('shiftWorkHours'),
+      shiftWorkMorningHours: d('shiftWorkMorningHours'),
+      shiftWorkEveningHours: d('shiftWorkEveningHours'),
+      shiftWorkNightHours: d('shiftWorkNightHours'),
+      shiftWorkPayRial: i('shiftWorkPayRial'),
+      shiftWorkMorningPayRial: i('shiftWorkMorningPayRial'),
+      shiftWorkEveningPayRial: i('shiftWorkEveningPayRial'),
+      shiftWorkNightPayRial: i('shiftWorkNightPayRial'),
+      shiftWorkDays: ((json['shift_work_days'] as List<dynamic>?) ??
+              const <dynamic>[])
+          .whereType<Map<dynamic, dynamic>>()
+          .map((Map<dynamic, dynamic> entry) => ShiftWorkDayRecord.fromJson(
+              Map<String, dynamic>.from(entry)))
+          .toList(growable: false),
       overtimeHours: d('overtimeHours'),
       nightHours: d('nightHours'),
       holidayHours: d('holidayHours'),

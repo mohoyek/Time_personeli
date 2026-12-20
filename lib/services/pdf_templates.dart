@@ -241,7 +241,12 @@ List<PdfSummaryItem> _summaryItems(PayrollResult result) => <PdfSummaryItem>[
       PdfSummaryItem('روز کارکرد', toPersianDigits(result.workedDays)),
       PdfSummaryItem('ساعت عادی', formatHours(result.regularHours)),
       PdfSummaryItem('اضافه‌کاری', formatMinutes(result.overtimeMinutes)),
-      PdfSummaryItem('شب‌کاری', formatHours(result.nightHours)),
+      PdfSummaryItem(
+        result.shiftWorkEnabled ? 'نوبت‌کاری' : 'شب‌کاری',
+        formatHours(result.shiftWorkEnabled
+            ? result.shiftWorkHours
+            : result.nightHours),
+      ),
       PdfSummaryItem('ماموریت', '${toPersianDigits(result.missionDays)} روز'),
     ];
 
@@ -254,6 +259,7 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
   int workedTotalMinutes = 0;
   int holidayDays = 0;
   int leaveDays = 0;
+  final bool shiftEnabled = data.result.shiftWorkEnabled;
   final List<List<String>> rows = <List<String>>[];
   for (final WorkDay day in days) {
     regularTotal += day.regularHours;
@@ -284,6 +290,8 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
       _missionOrNote(data, day),
       intervalsText,
       workedMinutes == 0 ? '-' : formatMinutesCompact(workedMinutes),
+      if (shiftEnabled)
+        day.shiftType == null ? '-' : shiftTypeLabel(day.shiftType),
     ]);
   }
   return AttendanceReportContent(
@@ -300,6 +308,7 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
       'ماموریت/یادداشت',
       'بازه‌ها',
       'جمع کارکرد',
+      if (shiftEnabled) 'نوبت‌کاری',
     ],
     dailyRows: rows,
     totalsLine: 'جمع: ساعت عادی ${formatHours(regularTotal)} • '

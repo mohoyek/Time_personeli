@@ -54,6 +54,8 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   bool _holiday = false;
   LeaveType? _leave;
   int? _missionId;
+  ShiftType _shift = ShiftType.none;
+  bool _shiftWorkEnabled = false;
   bool _loading = true;
   bool _saving = false;
   bool _hadEntry = false;
@@ -81,10 +83,15 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   Future<void> _load() async {
     final WorkDay? day =
         await ref.read(repositoryProvider).workDayOn(widget.date);
+    final version = await ref
+        .read(repositoryProvider)
+        .lawVersionEffectiveAt(widget.date);
     if (!mounted) return;
     setState(() {
       _loading = false;
       _hadEntry = day != null;
+      _shiftWorkEnabled = version?.parameters.shiftWorkEnabled ?? false;
+      _shift = day?.shiftType ?? ShiftType.none;
       _manualRow = day != null &&
           day.intervals.isEmpty &&
           !(day.clockInMinutes != null && day.clockOutMinutes != null) &&
@@ -246,6 +253,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
               _break.text.trim().isNotEmpty
           ? parseInteger(_break.text)
           : null,
+      shiftType: _shift == ShiftType.none ? null : _shift,
       intervals: intervals,
       updatedAt: now,
     );
@@ -385,6 +393,10 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                         ),
                       ],
                     ),
+                  ],
+                  if (_shiftWorkEnabled) ...<Widget>[
+                    const SizedBox(height: 10),
+                    _shiftSelector(),
                   ],
                   const SizedBox(height: 8),
                   SwitchListTile.adaptive(
@@ -618,6 +630,28 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
           ),
         ],
       ],
+    );
+  }
+
+  Widget _shiftSelector() {
+    return DropdownButtonFormField<ShiftType>(
+      value: _shift,
+      decoration: const InputDecoration(
+        labelText: 'نوبت‌کاری',
+        helperText: 'فوڒ‌العاده نوبت‌کاری بر اساس ساعت کارکرد روز حساب می‌شود',
+      ),
+      items: ShiftType.values
+          .map(
+            (ShiftType type) => DropdownMenuItem<ShiftType>(
+              value: type,
+              child: Text(shiftTypeLabel(type)),
+            ),
+          )
+          .toList(growable: false),
+      onChanged: _saving
+          ? null
+          : (ShiftType? value) =>
+              setState(() => _shift = value ?? ShiftType.none),
     );
   }
 

@@ -440,7 +440,12 @@ class PayrollScreen extends ConsumerWidget {
       <String>['روز کارکرد', toPersianDigits(result.workedDays)],
       <String>['ساعت عادی', formatHours(result.regularHours)],
       <String>['اضافه‌کاری', formatMinutes(result.overtimeMinutes)],
-      <String>['شب‌کاری', formatHours(result.nightHours)],
+      <String>[
+        result.shiftWorkEnabled ? 'نوبت‌کاری' : 'شب‌کاری',
+        formatHours(result.shiftWorkEnabled
+            ? result.shiftWorkHours
+            : result.nightHours),
+      ],
       <String>['ماموریت', toPersianDigits(result.missionDays)],
       <String>['مرخصی', toPersianDigits(result.paidLeaveDays)],
     ];

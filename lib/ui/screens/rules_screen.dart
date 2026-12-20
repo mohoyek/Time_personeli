@@ -185,7 +185,17 @@ class RulesScreen extends ConsumerWidget {
                 _row('مقسوم علیه روزانه', toPersianDigits(p.dailyDivisor)),
                 _row('ساعت روزانه', formatHours(p.standardDailyHours)),
                 _row('ضریب اضافه‌کاری', formatNumber(p.overtimeMultiplier)),
-                _row('فوق‌العاده شب‌کاری', formatPercent(p.nightShiftExtraRate)),
+                _row('فوق‌العاده شب‌کاری (قدیمی)',
+                    formatPercent(p.nightShiftExtraRate)),
+                _row('نوبت‌کاری', p.shiftWorkEnabled ? 'فعال' : 'غیرفعال'),
+                if (p.shiftWorkEnabled) ...<Widget>[
+                  _row('نوبت‌کاری صبح‌کاری',
+                      formatPercent(p.shiftWorkMorningRate)),
+                  _row('نوبت‌کاری عصرکاری',
+                      formatPercent(p.shiftWorkEveningRate)),
+                  _row('نوبت‌کاری شب‌کاری',
+                      formatPercent(p.shiftWorkNightRate)),
+                ],
                 _row('فوق‌العاده تعطیل', formatPercent(p.holidayExtraRate)),
                 _row('بیمه کارگر', formatPercent(p.employeeInsuranceRate)),
                 _row('بیمه کارفرما', formatPercent(p.employerInsuranceRate)),
@@ -396,6 +406,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
   final TextEditingController _fixedBenefit1Amount = TextEditingController();
   final TextEditingController _fixedBenefit2Name = TextEditingController();
   final TextEditingController _fixedBenefit2Amount = TextEditingController();
+  final TextEditingController _shiftMorningRate = TextEditingController();
+  final TextEditingController _shiftEveningRate = TextEditingController();
+  final TextEditingController _shiftNightRate = TextEditingController();
 
   late LawParameters _parameters;
   late List<TaxBracket> _brackets;
@@ -406,6 +419,7 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
   bool _fixedBenefit1Taxable = true;
   bool _fixedBenefit2Insurable = false;
   bool _fixedBenefit2Taxable = true;
+  bool _shiftWorkEnabled = false;
   bool _saving = false;
 
   @override
@@ -433,6 +447,13 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
         formatNumber(_parameters.fixedBenefit2AmountRial);
     _fixedBenefit2Insurable = _parameters.fixedBenefit2Insurable;
     _fixedBenefit2Taxable = _parameters.fixedBenefit2Taxable;
+    _shiftWorkEnabled = _parameters.shiftWorkEnabled;
+    _shiftMorningRate.text =
+        formatNumber(_parameters.shiftWorkMorningRate * 100, decimals: 2);
+    _shiftEveningRate.text =
+        formatNumber(_parameters.shiftWorkEveningRate * 100, decimals: 2);
+    _shiftNightRate.text =
+        formatNumber(_parameters.shiftWorkNightRate * 100, decimals: 2);
     for (final ParamField field in LawParameters.editableFields) {
       _controllers[field.key] = TextEditingController(
         text: _fieldText(field, _parameters.readScalar(field.key)),
@@ -452,6 +473,9 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     _fixedBenefit1Amount.dispose();
     _fixedBenefit2Name.dispose();
     _fixedBenefit2Amount.dispose();
+    _shiftMorningRate.dispose();
+    _shiftEveningRate.dispose();
+    _shiftNightRate.dispose();
     super.dispose();
   }
 
@@ -489,6 +513,10 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
     }
     params = params.copyWith(taxBrackets: List<TaxBracket>.from(_brackets));
     params = params.copyWith(
+      shiftWorkEnabled: _shiftWorkEnabled,
+      shiftWorkMorningRate: parseDecimal(_shiftMorningRate.text) / 100,
+      shiftWorkEveningRate: parseDecimal(_shiftEveningRate.text) / 100,
+      shiftWorkNightRate: parseDecimal(_shiftNightRate.text) / 100,
       marriageAllowanceRial:
           parseInteger(_marriageAmount.text).clamp(0, 1000000000000),
       marriageAllowanceInsurable: _marriageInsurable,
@@ -592,6 +620,47 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
             const SizedBox(height: 8),
             ...LawParameters.editableFields.map(_fieldWidget),
             const SizedBox(height: 10),
+            const Text(
+              'نوبت‌کاری',
+              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              'درصد فوق‌العاده نسبت به دستمزد ساعتی محاسبه می‌شود؛ '
+              'مانند روش شب‌کاری قدیمی.',
+              style: TextStyle(fontSize: 10.5),
+            ),
+            CheckboxListTile(
+              value: _shiftWorkEnabled,
+              onChanged: (bool? value) =>
+                  setState(() => _shiftWorkEnabled = value ?? false),
+              title: const Text('فعال بودن نوبت‌کاری',
+                  style: TextStyle(fontSize: 12.5)),
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              controlAffinity: ListTileControlAffinity.leading,
+            ),
+            if (_shiftWorkEnabled) ...<Widget>[
+              _shiftRateField(
+                _shiftMorningRate,
+                'فوق‌العاده نوبت‌کاری صبح‌کاری',
+              ),
+              _shiftRateField(
+                _shiftEveningRate,
+                'فوق‌العاده نوبت‌کاری عصرکاری',
+              ),
+              _shiftRateField(
+                _shiftNightRate,
+                'فوق‌العاده نوبت‌کاری شب‌کاری',
+              ),
+            ],
+            const SizedBox(height: 6),
+            const Text(
+              'فوق‌العاده شب‌کاری قدیمی برای نسخه‌های قبلی حفظ می‌شود و در '
+              'این بخش قابل ویرایش نیست.',
+              style: TextStyle(fontSize: 10.5),
+            ),
+            const SizedBox(height: 14),
             const Text(
               'حق تاهل',
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
@@ -791,6 +860,23 @@ class _LawRulesEditorScreenState extends ConsumerState<LawRulesEditorScreen> {
               controlAffinity: ListTileControlAffinity.leading,
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget _shiftRateField(TextEditingController controller, String label) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextField(
+        controller: controller,
+        keyboardType: const TextInputType.numberWithOptions(decimal: true),
+        inputFormatters: const <TextInputFormatter>[
+          ThousandsInputFormatter(decimals: 2),
+        ],
+        decoration: InputDecoration(
+          labelText: label,
+          suffixText: '٪',
         ),
       ),
     );

@@ -387,7 +387,7 @@ void main() {
     );
     final WorkDay? written = await repository.workDayOn(DateTime(2025, 12, 4));
     expect(written!.overtimeMinutes, 45);
-    expect(AppInfo.schemaVersion, 7);
+    expect(AppInfo.schemaVersion, 8);
   });
 
   test('a version 5 database moves to 6 and keeps the old month untouched',

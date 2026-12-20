@@ -51,6 +51,7 @@ class ExcelExportService {
       TextCellValue('توضیح'),
       TextCellValue('بازه‌ها'),
       TextCellValue('جمع کارکرد (دقیقه)'),
+      TextCellValue('نوبت‌کاری'),
     ]);
 
     final List<WorkDay> sorted = List<WorkDay>.from(workDays)
@@ -106,6 +107,9 @@ class ExcelExportService {
         TextCellValue(day.note),
         TextCellValue(intervalsText),
         IntCellValue(workedMinutes),
+        TextCellValue(
+          day.shiftType == null ? '' : shiftTypeLabel(day.shiftType),
+        ),
       ]);
     }
 
@@ -125,6 +129,7 @@ class ExcelExportService {
       TextCellValue(''),
       TextCellValue(''),
       IntCellValue(workedTotalMinutes),
+      TextCellValue(''),
     ]);
 
     final Sheet summary = excel['خلاصه ماه'];
@@ -227,6 +232,11 @@ class ExcelExportService {
     }
     money('اضافه‌کاری', result?.overtimePayRial);
     money('شب‌کاری', result?.nightShiftPayRial);
+    if ((result?.shiftWorkEnabled ?? false) ||
+        (result?.shiftWorkPayRial ?? 0) > 0) {
+      number('ساعت نوبت‌کاری', result?.shiftWorkHours ?? 0);
+      money('نوبت‌کاری', result?.shiftWorkPayRial);
+    }
     money('فوق‌العاده تعطیل', result?.holidayPayRial);
     money('ماموریت', result?.missionPayRial);
     money('جمع حقوق و مزایا', result?.grossEarningsRial);

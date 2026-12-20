@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
+import '../../core/labels.dart';
 import '../../models/app_settings.dart';
 import '../../models/jalali_month.dart';
 import '../../models/monthly_calc.dart';
@@ -65,7 +66,9 @@ class DashboardScreen extends ConsumerWidget {
                         : formatMinutes(result.overtimeMinutes),
                     hint: result == null
                         ? null
-                        : 'شب‌کاری ${formatHours(result.nightHours)} ساعت',
+                        : result.shiftWorkEnabled
+                            ? 'نوبت‌کاری ${formatHours(result.shiftWorkHours)} ساعت'
+                            : 'شب‌کاری ${formatHours(result.nightHours)} ساعت',
                     icon: Icons.more_time,
                     color: palette.accent,
                   ),
@@ -253,6 +256,9 @@ class DashboardScreen extends ConsumerWidget {
     if (day.isAttendance) parts.add('شناور');
     if (day.overtimeMinutes > 0) {
       parts.add('اضافه‌کاری ${formatMinutes(day.overtimeMinutes)}');
+    }
+    if (day.shiftType != null && day.shiftType != ShiftType.none) {
+      parts.add('نوبت‌کاری ${shiftTypeLabel(day.shiftType)}');
     }
     if (day.nightHours > 0) {
       parts.add('شب‌کاری ${formatHours(day.nightHours)}');

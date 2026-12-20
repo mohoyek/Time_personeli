@@ -22,7 +22,11 @@ import 'attendance_service.dart';
 ///
 /// Overtime enters as whole minutes (`WorkDay.overtimeMinutes`) and is only
 /// converted to hours here; the multiplier and the pricing stay unchanged.
-/// * night      = nightHours * hourlyRate * nightShiftExtraRate
+/// * night      = nightHours * hourlyRate * nightShiftExtraRate (legacy)
+/// * shift work = workedHours * hourlyRate * shiftWork*Rate (fraction)
+///   Worked hours are manual regular hours, or the interval sum minus break
+///   for a floating day. Shift work enters gross and the insurance/tax base
+///   the same way as the legacy night shift allowance.
 /// * holiday    = holidayRegularHours * hourlyRate * holidayExtraRate
 /// * mission    = missionDays * per-day allowance
 /// * insurance  = (gross - mission pay) * rate, capped when a ceiling is set
@@ -76,6 +80,10 @@ class PayrollService {
     int workedDays = 0;
     int paidLeaveDays = 0;
     int unpaidLeaveDays = 0;
+    double shiftWorkMorningHours = 0;
+    double shiftWorkEveningHours = 0;
+    double shiftWorkNightHours = 0;
+    final List<ShiftWorkDayRecord> shiftWorkDays = <ShiftWorkDayRecord>[];
 
     for (final WorkDay day in days) {
       regularHours += day.regularHours;
@@ -83,6 +91,33 @@ class PayrollService {
       nightHours += day.nightHours;
       if (day.regularHours > 0 || day.overtimeMinutes > 0) workedDays += 1;
       if (day.isHoliday) holidayRegularHours += day.regularHours;
+
+      if (parameters.shiftWorkEnabled &&
+          day.shiftType != null &&
+          day.shiftType != ShiftType.none) {
+        shiftWorkDays.add(
+          ShiftWorkDayRecord(
+            date: dateKey(day.date),
+            shiftType: day.shiftType!.name,
+          ),
+        );
+        final double baseHours = day.isAttendance
+            ? day.displayWorkedMinutes(fallbackBreakMinutes: 0) / 60.0
+            : day.regularHours;
+        switch (day.shiftType!) {
+          case ShiftType.morning:
+            shiftWorkMorningHours += baseHours;
+            break;
+          case ShiftType.evening:
+            shiftWorkEveningHours += baseHours;
+            break;
+          case ShiftType.night:
+            shiftWorkNightHours += baseHours;
+            break;
+          case ShiftType.none:
+            break;
+        }
+      }
 
       final bool onMission = _isOnMission(day, missions);
       if (onMission) continue;
@@ -141,6 +176,29 @@ class PayrollService {
     );
     final int nightShiftPay =
         (nightHours * hourlyRate * parameters.nightShiftExtraRate).round();
+    final int shiftWorkMorningPay = parameters.shiftWorkEnabled
+        ? (shiftWorkMorningHours *
+                hourlyRate *
+                parameters.shiftWorkMorningRate)
+            .round()
+        : 0;
+    final int shiftWorkEveningPay = parameters.shiftWorkEnabled
+        ? (shiftWorkEveningHours *
+                hourlyRate *
+                parameters.shiftWorkEveningRate)
+            .round()
+        : 0;
+    final int shiftWorkNightPay = parameters.shiftWorkEnabled
+        ? (shiftWorkNightHours *
+                hourlyRate *
+                parameters.shiftWorkNightRate)
+            .round()
+        : 0;
+    final int shiftWorkPay =
+        shiftWorkMorningPay + shiftWorkEveningPay + shiftWorkNightPay;
+    final double shiftWorkHours = shiftWorkMorningHours +
+        shiftWorkEveningHours +
+        shiftWorkNightHours;
     final int holidayPay =
         (holidayRegularHours * hourlyRate * parameters.holidayExtraRate).round();
 
@@ -214,6 +272,7 @@ class PayrollService {
         customBenefitsTotal +
         overtimePay +
         nightShiftPay +
+        shiftWorkPay +
         holidayPay +
         missionPayRounded;
 
@@ -292,6 +351,19 @@ class PayrollService {
       fixedBenefits: fixedBenefits,
       adjustments: List<MonthlyAdjustment>.unmodifiable(adjustments),
       customDeductionsRial: customDeductions,
+      shiftWorkEnabled: parameters.shiftWorkEnabled,
+      shiftWorkMorningRate: parameters.shiftWorkMorningRate,
+      shiftWorkEveningRate: parameters.shiftWorkEveningRate,
+      shiftWorkNightRate: parameters.shiftWorkNightRate,
+      shiftWorkHours: _round2(shiftWorkHours),
+      shiftWorkMorningHours: _round2(shiftWorkMorningHours),
+      shiftWorkEveningHours: _round2(shiftWorkEveningHours),
+      shiftWorkNightHours: _round2(shiftWorkNightHours),
+      shiftWorkPayRial: shiftWorkPay,
+      shiftWorkMorningPayRial: shiftWorkMorningPay,
+      shiftWorkEveningPayRial: shiftWorkEveningPay,
+      shiftWorkNightPayRial: shiftWorkNightPay,
+      shiftWorkDays: List<ShiftWorkDayRecord>.unmodifiable(shiftWorkDays),
       overtimeHours: _round2(overtimeHours),
       nightHours: _round2(nightHours),
       holidayHours: _round2(holidayRegularHours),

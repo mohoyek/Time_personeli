@@ -210,7 +210,7 @@ void main() {
     addTearDown(database.close);
     final Repository repository = Repository(database);
 
-    expect(AppInfo.schemaVersion, 7);
+    expect(AppInfo.schemaVersion, 8);
 
     // Interval created from clock_in/clock_out.
     final List<WorkInterval> intervals =
@@ -311,6 +311,6 @@ void main() {
         'created_at',
       ],
     );
-    expect(AppInfo.schemaVersion, 7);
+    expect(AppInfo.schemaVersion, 8);
   });
 }
