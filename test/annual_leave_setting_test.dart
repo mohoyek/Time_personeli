@@ -96,21 +96,32 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            appDatabaseProvider.overrideWithValue(database),
-          ],
-          child: MaterialApp(
-            theme: buildAppTheme(Brightness.light),
-            home: const Directionality(
-              textDirection: TextDirection.rtl,
-              child: SettingsScreen(),
+      await tester.runAsync(() async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: <Override>[
+              appDatabaseProvider.overrideWithValue(database),
+            ],
+            child: MaterialApp(
+              theme: buildAppTheme(Brightness.light),
+              home: const Directionality(
+                textDirection: TextDirection.rtl,
+                child: SettingsScreen(),
+              ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
+        );
+        // The settings screen reads the database asynchronously. Give the
+        // real (non-fake) database future time to finish, then rebuild.
+        for (int i = 0; i < 40; i++) {
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+          await tester.pump();
+          if (find.text('سهمیه مرخصی سالانه (روز)').evaluate().isNotEmpty) {
+            break;
+          }
+        }
+      });
+      await tester.pump();
 
       expect(find.text('سهمیه مرخصی سالانه (روز)'), findsOneWidget);
       expect(find.text('موظفی روزانه (ساعت)'), findsNothing);
