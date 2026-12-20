@@ -3,6 +3,7 @@ import 'package:pdf/widgets.dart' as pw;
 
 import '../core/format.dart';
 import '../core/labels.dart';
+import '../core/work_intervals.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
@@ -250,6 +251,7 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
   double regularTotal = 0;
   int overtimeTotal = 0;
   double nightTotal = 0;
+  int workedTotalMinutes = 0;
   int holidayDays = 0;
   int leaveDays = 0;
   final List<List<String>> rows = <List<String>>[];
@@ -259,6 +261,18 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
     nightTotal += day.nightHours;
     if (day.isHoliday) holidayDays += 1;
     if (day.leaveType != null) leaveDays += 1;
+    final int workedMinutes = day.displayWorkedMinutes(
+      fallbackBreakMinutes: data.settings.defaultBreakMinutes,
+    );
+    workedTotalMinutes += workedMinutes;
+    final String intervalsText = day.intervals.isNotEmpty
+        ? formatIntervalsCompact(day.intervals)
+        : (day.clockInMinutes != null && day.clockOutMinutes != null
+            ? formatIntervalRange(
+                day.clockInMinutes!,
+                day.clockOutMinutes!,
+              )
+            : '-');
     rows.add(<String>[
       formatDate(day.date),
       formatWeekday(day.date),
@@ -268,6 +282,8 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
       day.isHoliday ? 'بله' : '-',
       day.leaveType == null ? '-' : leaveTypeLabel(day.leaveType!),
       _missionOrNote(data, day),
+      intervalsText,
+      workedMinutes == 0 ? '-' : formatMinutesCompact(workedMinutes),
     ]);
   }
   return AttendanceReportContent(
@@ -282,11 +298,14 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
       'تعطیل',
       'مرخصی',
       'ماموریت/یادداشت',
+      'بازه‌ها',
+      'جمع کارکرد',
     ],
     dailyRows: rows,
     totalsLine: 'جمع: ساعت عادی ${formatHours(regularTotal)} • '
         'اضافه‌کاری ${formatMinutes(overtimeTotal)} • '
         'شب‌کاری ${formatHours(nightTotal)} • '
+        'جمع کارکرد ${formatMinutesCompact(workedTotalMinutes)} • '
         'تعطیل ${toPersianDigits(holidayDays)} روز • '
         'مرخصی ${toPersianDigits(leaveDays)} روز',
   );

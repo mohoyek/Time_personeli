@@ -10,6 +10,7 @@ import '../models/monthly_adjustment.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
 import '../core/labels.dart';
+import '../core/work_intervals.dart';
 import 'attendance_service.dart';
 
 /// Builds the monthly workbook.
@@ -48,6 +49,8 @@ class ExcelExportService {
       TextCellValue('مرخصی'),
       TextCellValue('ماموریت'),
       TextCellValue('توضیح'),
+      TextCellValue('بازه‌ها'),
+      TextCellValue('جمع کارکرد (دقیقه)'),
     ]);
 
     final List<WorkDay> sorted = List<WorkDay>.from(workDays)
@@ -56,6 +59,7 @@ class ExcelExportService {
     double regularTotal = 0;
     int overtimeTotal = 0;
     double nightTotal = 0;
+    int workedTotalMinutes = 0;
 
     for (final WorkDay day in sorted) {
       if (month.contains(day.date) == false) continue;
@@ -66,6 +70,19 @@ class ExcelExportService {
       final AttendanceDay? times = day.attendance(
         fallbackBreakMinutes: settings.defaultBreakMinutes,
       );
+      // For floating rows this is the interval sum minus the day-level break.
+      final int workedMinutes = day.displayWorkedMinutes(
+        fallbackBreakMinutes: settings.defaultBreakMinutes,
+      );
+      workedTotalMinutes += workedMinutes;
+      final String intervalsText = day.intervals.isNotEmpty
+          ? formatIntervalsCompact(day.intervals)
+          : (day.clockInMinutes != null && day.clockOutMinutes != null
+              ? formatIntervalRange(
+                  day.clockInMinutes!,
+                  day.clockOutMinutes!,
+                )
+              : '');
       daily.appendRow(<CellValue>[
         TextCellValue(formatDate(day.date)),
         TextCellValue(formatWeekday(day.date)),
@@ -87,6 +104,8 @@ class ExcelExportService {
         TextCellValue(day.leaveType == null ? '' : leaveTypeLabel(day.leaveType!)),
         TextCellValue(mission?.destination ?? ''),
         TextCellValue(day.note),
+        TextCellValue(intervalsText),
+        IntCellValue(workedMinutes),
       ]);
     }
 
@@ -104,6 +123,8 @@ class ExcelExportService {
       TextCellValue(''),
       TextCellValue(''),
       TextCellValue(''),
+      TextCellValue(''),
+      IntCellValue(workedTotalMinutes),
     ]);
 
     final Sheet summary = excel['خلاصه ماه'];
@@ -211,7 +232,15 @@ class ExcelExportService {
     money('جمع حقوق و مزایا', result?.grossEarningsRial);
     money('بیمه سهم کارگر', result?.insuranceEmployeeRial);
     money('مالیات', result?.taxRial);
-    money('کسر مرخصی بدون حقوق', result?.unpaidLeaveDeductionRial);
+    if ((result?.unpaidLeaveDeductionRial ?? 0) > 0) {
+      final int unpaidDays = result?.unpaidLeaveDays ?? 0;
+      money(
+        unpaidDays > 0
+            ? 'کسور مرخصی بدون حقوق (${toPersianDigits(unpaidDays)} روز)'
+            : 'کسر مرخصی بدون حقوق',
+        result?.unpaidLeaveDeductionRial,
+      );
+    }
     for (final MonthlyAdjustment entry
         in result?.adjustments ?? const <MonthlyAdjustment>[]) {
       final String name = entry.name.trim();
