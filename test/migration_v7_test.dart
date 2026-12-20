@@ -283,10 +283,9 @@ void main() {
       await repository.intervalsOn(DateTime(2025, 12, 3)),
       isEmpty,
     );
-    final int intervalCount = Sqflite.firstIntValue(
-          await database.db.rawQuery('SELECT COUNT(*) FROM work_intervals'),
-        ) ??
-        0;
+    final List<Map<String, Object?>> countRows = await database.db
+        .rawQuery('SELECT COUNT(*) AS c FROM work_intervals');
+    final int intervalCount = countRows.single['c']! as int;
     expect(intervalCount, 1);
     final MonthlyCalc? stillOld = await repository.monthlyCalc('1404-09');
     expect(stillOld!.result.netPayRial, 141949000);
