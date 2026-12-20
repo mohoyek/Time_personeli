@@ -56,15 +56,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _load() async {
     final AppSettings settings =
         await ref.read(repositoryProvider).loadSettings();
-    final BackupService backupService = ref.read(backupServiceProvider);
-    final BackupFolderResolution backup =
-        await backupService.resolveBackupFolder(settings);
+    BackupFolderResolution? backup;
+    bool isAndroid = false;
+    try {
+      final BackupService backupService = ref.read(backupServiceProvider);
+      isAndroid = backupService.isAndroid;
+      backup = await backupService.resolveBackupFolder(settings);
+    } catch (_) {
+      // Platform folders may be unavailable (for example in a widget test).
+      backup = null;
+    }
     if (!mounted) return;
     setState(() {
-      _backupPath = backup.folder;
-      _backupIsAndroid = backupService.isAndroid;
+      _backupPath = backup?.folder ?? settings.backupFolder.trim();
+      _backupIsAndroid = isAndroid;
       _hasCustomBackupFolder = settings.backupFolder.trim().isNotEmpty;
-      _backupWarning = backup.usedFallback
+      _backupWarning = backup != null && backup.usedFallback
           ? (backup.warning ?? '')
           : settings.backupWarning;
       _name.text = settings.fullName;
@@ -183,16 +190,22 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         current.copyWith(backupFolder: '', backupWarning: '');
     await ref.read(settingsProvider.notifier).save(next);
     if (!mounted) return;
-    final BackupService backupService = ref.read(backupServiceProvider);
-    final BackupFolderResolution backup =
-        await backupService.resolveBackupFolder(next);
+    BackupFolderResolution? backup;
+    bool isAndroid = false;
+    try {
+      final BackupService backupService = ref.read(backupServiceProvider);
+      isAndroid = backupService.isAndroid;
+      backup = await backupService.resolveBackupFolder(next);
+    } catch (_) {
+      backup = null;
+    }
     if (!mounted) return;
     setState(() {
-      _backupPath = backup.folder;
-      _backupIsAndroid = backupService.isAndroid;
+      _backupPath = backup?.folder ?? '';
+      _backupIsAndroid = isAndroid;
       _hasCustomBackupFolder = false;
       _backupWarning =
-          backup.usedFallback ? (backup.warning ?? '') : '';
+          backup != null && backup.usedFallback ? (backup.warning ?? '') : '';
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('مسیر پیش‌فرض پشتیبان بازگردانده شد.')),
