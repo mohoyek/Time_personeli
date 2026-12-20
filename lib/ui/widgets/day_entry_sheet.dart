@@ -58,6 +58,10 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   bool _saving = false;
   bool _hadEntry = false;
 
+  /// True when the loaded row is a manual (hours/overtime) row. A hybrid
+  /// month keeps these rows editable even while the app is in floating mode.
+  bool _manualRow = false;
+
   @override
   void initState() {
     super.initState();
@@ -81,6 +85,10 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     setState(() {
       _loading = false;
       _hadEntry = day != null;
+      _manualRow = day != null &&
+          day.intervals.isEmpty &&
+          !(day.clockInMinutes != null && day.clockOutMinutes != null) &&
+          (day.regularHours != 0 || day.overtimeMinutes != 0);
       _intervals.clear();
       if (day != null) {
         _regular.text = _hoursText(day.regularHours);
@@ -212,7 +220,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
         return;
       }
     }
-    final bool floatingRow = hasRows;
+    final bool floatingRow = hasRows || (attendanceMode && !_manualRow);
     final DateTime now = DateTime.now();
     final List<WorkInterval> intervals = floatingRow
         ? <WorkInterval>[
@@ -283,8 +291,11 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     final AppSettings settings = ref.watch(settingsProvider);
     final bool attendanceMode = settings.usesAttendance;
     final bool hasIntervalRows = _intervals.isNotEmpty;
-    final bool showIntervalBlock = attendanceMode || hasIntervalRows;
-    final bool showHours = !hasIntervalRows;
+    // Floating/attendance days never show the manual numeric row. A loaded
+    // manual row in a hybrid month stays manual, so mixed months still work.
+    final bool floatingRow = hasIntervalRows || (attendanceMode && !_manualRow);
+    final bool showIntervalBlock = floatingRow;
+    final bool showHours = !floatingRow;
     final int effectiveBreak = _break.text.trim().isEmpty
         ? settings.defaultBreakMinutes
         : parseInteger(_break.text);
@@ -370,13 +381,6 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                           child: _minutesField(
                             controller: _overtime,
                             label: 'اضافه‌کاری (دقیقه)',
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: _hoursField(
-                            controller: _night,
-                            label: 'شب‌کاری',
                           ),
                         ),
                       ],
@@ -484,7 +488,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
             padding: const EdgeInsets.only(bottom: 8),
             child: Text(
               attendanceMode
-                  ? 'برای ثبت شناور، بازه اضافه کنید. بدون بازه، روز به‌صورت دستی ذخیره می‌شود.'
+                  ? 'برای ثبت شناور، بازه اضافه کنید.'
                   : 'برای این روز بازه‌ای ثبت نشده است.',
               style: TextStyle(fontSize: 10.5, color: palette.textMuted),
             ),
