@@ -1,10 +1,20 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+import 'package:time_personeli/data/app_database.dart';
+import 'package:time_personeli/data/repository.dart';
 import 'package:time_personeli/core/leave_report.dart';
 import 'package:time_personeli/models/jalali_month.dart';
 import 'package:time_personeli/models/work_day.dart';
 
 /// Section 6: yearly leave report filtering and balance.
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
+
   WorkDay leaveDay(DateTime date, LeaveType? type) => WorkDay(
         date: date,
         leaveType: type,
@@ -102,5 +112,61 @@ void main() {
     final List<int> years = leaveYears(rows, currentYear: 1405);
     expect(years, <int>[1405, 1404, 1403]);
     expect(leaveYears(rows, currentYear: 1403), <int>[1404, 1403]);
+  });
+
+  test('repository returns only leave rows across years', () async {
+    final Directory tempDir =
+        Directory.systemTemp.createTempSync('time_personeli_leave_report_');
+    final AppDatabase database =
+        await AppDatabase.open(path: p.join(tempDir.path, 'test.db'));
+    addTearDown(() async {
+      await database.close();
+      tempDir.deleteSync(recursive: true);
+    });
+    final Repository repository = Repository(database);
+    await repository.upsertWorkDay(
+      WorkDay(
+        date: y1404m1[0],
+        leaveType: LeaveType.paid,
+        updatedAt: DateTime(2025, 1, 1),
+      ),
+    );
+    await repository.upsertWorkDay(
+      WorkDay(
+        date: y1404m3[0],
+        leaveType: LeaveType.sick,
+        updatedAt: DateTime(2025, 1, 1),
+      ),
+    );
+    await repository.upsertWorkDay(
+      WorkDay(
+        date: y1403m12[0],
+        leaveType: LeaveType.unpaid,
+        updatedAt: DateTime(2025, 1, 1),
+      ),
+    );
+    await repository.upsertWorkDay(
+      WorkDay(
+        date: y1404m1[1],
+        regularHours: 8,
+        updatedAt: DateTime(2025, 1, 1),
+      ),
+    );
+
+    final List<WorkDay> rows = await repository.workDaysWithLeave();
+    expect(rows, hasLength(3));
+    expect(rows.every((WorkDay day) => day.leaveType != null), isTrue);
+    expect(
+      leaveYears(rows, currentYear: 1404),
+      <int>[1404, 1403],
+    );
+    final LeaveYearReport report = buildLeaveReport(
+      year: 1404,
+      annualLeaveDays: 26,
+      workDays: rows,
+    );
+    expect(report.usedDays, 1);
+    expect(report.sickDays, 1);
+    expect(report.unpaidDays, 0);
   });
 }
