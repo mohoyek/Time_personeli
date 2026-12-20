@@ -1,4 +1,5 @@
 import '../core/format.dart';
+import '../core/leave_balance.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/mission.dart';
@@ -87,7 +88,7 @@ class PayrollService {
       if (onMission) continue;
       if (day.leaveType == LeaveType.paid || day.leaveType == LeaveType.sick) {
         paidLeaveDays += 1;
-      } else if (day.leaveType == LeaveType.unpaid) {
+      } else if (leaveReducesPay(day.leaveType)) {
         unpaidLeaveDays += 1;
       }
     }

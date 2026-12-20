@@ -1,3 +1,4 @@
+import '../models/work_day.dart';
 import 'format.dart';
 
 /// Default annual leave entitlement in days (Section 1 setting).
@@ -27,3 +28,23 @@ String? annualLeaveDaysError(String text) {
   }
   return null;
 }
+
+
+/// Whether a leave type uses the annual entitlement.
+///
+/// Only entitled paid leave (`paid`) counts. Sick leave (`sick`) and unpaid
+/// leave (`unpaid`) do not use the annual balance. Any other value has no
+/// balance effect.
+bool leaveCountsTowardAnnualBalance(LeaveType? type) => type == LeaveType.paid;
+
+/// Whether a leave type reduces pay (unpaid leave).
+bool leaveReducesPay(LeaveType? type) => type == LeaveType.unpaid;
+
+/// Counts the days that use the annual leave entitlement.
+int annualLeaveUsedDays(Iterable<LeaveType?> types) =>
+    types.where(leaveCountsTowardAnnualBalance).length;
+
+/// Remaining annual leave entitlement. Can be negative when used exceeds the
+/// entitlement.
+int remainingAnnualLeaveDays(int entitlementDays, int usedDays) =>
+    entitlementDays - usedDays;
