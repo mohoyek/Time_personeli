@@ -9,13 +9,22 @@ import '../../core/format.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../../services/backup_service.dart';
+import '../../services/file_share_service.dart';
 import '../theme.dart';
 import '../widgets/page_body.dart';
 
+/// Resolved folder and fallback warning.
+final backupResolutionProvider =
+    FutureProvider.autoDispose<BackupFolderResolution>((Ref ref) async {
+  final AppSettings settings = ref.watch(settingsProvider);
+  return ref.watch(backupServiceProvider).resolveBackupFolder(settings);
+});
+
 /// Folder used for auto and manual backups.
 final backupFolderProvider = FutureProvider.autoDispose<String>((Ref ref) async {
-  final AppSettings settings = ref.watch(settingsProvider);
-  return ref.watch(backupServiceProvider).autoBackupFolder(settings);
+  final BackupFolderResolution resolution =
+      await ref.watch(backupResolutionProvider.future);
+  return resolution.folder;
 });
 
 /// Backup zip files in that folder, newest first.
@@ -42,6 +51,15 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final AppSettings settings = ref.watch(settingsProvider);
     final AsyncValue<List<BackupFileInfo>> filesAsync =
         ref.watch(backupFilesProvider);
+    final BackupService backupService = ref.watch(backupServiceProvider);
+    final bool isAndroid = backupService.isAndroid;
+    final BackupFolderResolution? resolution =
+        ref.watch(backupResolutionProvider).asData?.value;
+    final String resolvedFolder =
+        resolution?.folder ?? settings.backupFolder;
+    final String warning = settings.backupWarning.isNotEmpty
+        ? settings.backupWarning
+        : (resolution?.warning ?? '');
 
     return Scaffold(
       appBar: AppBar(title: const Text('پشتیبان‌گیری و بازیابی')),
@@ -69,22 +87,66 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
                     title: const Text('پوشه پشتیبان',
                         style: TextStyle(fontSize: 13)),
                     subtitle: Text(
-                      settings.backupFolder.isEmpty
-                          ? 'پوشه پیش‌فرض اسناد برنامه'
-                          : settings.backupFolder,
+                      resolvedFolder.isEmpty
+                          ? (isAndroid
+                              ? 'پوشه مخصوص برنامه'
+                              : 'پوشه پیش‌فرض اسناد برنامه')
+                          : resolvedFolder,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 10.5,
                         color: palette.textMuted,
                       ),
                     ),
-                    trailing: TextButton(
-                      onPressed: _busy ? null : _pickFolder,
-                      child: const Text('تغییر'),
-                    ),
+                    trailing: isAndroid
+                        ? (settings.backupFolder.trim().isEmpty
+                            ? null
+                            : TextButton(
+                                onPressed: _busy ? null : _resetFolder,
+                                child: const Text('مسیر پیش‌فرض'),
+                              ))
+                        : TextButton(
+                            onPressed: _busy ? null : _pickFolder,
+                            child: const Text('تغییر'),
+                          ),
                   ),
+                  if (isAndroid)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                      child: Text(
+                        'در اندروید پشتیبان‌ها در پوشه مخصوص برنامه ذخیره '
+                        'می‌شوند؛ انتخاب ریشه حافظه یا پوشه‌های محافظت‌شده '
+                        'ممکن نیست. برای نگهداری یا انتقال، از اشتراک‌گذاری '
+                        'بکاپ استفاده کنید.',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          height: 1.7,
+                          color: palette.textMuted,
+                        ),
+                      ),
+                    ),
                 ],
               ),
             ),
+            if (warning.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: palette.noticeBg,
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Text(
+                  warning,
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.6,
+                    color: palette.noticeText,
+                  ),
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             FilledButton.icon(
               onPressed: _busy ? null : _createBackup,
@@ -218,17 +280,61 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
   }
 
   Future<void> _pickFolder() async {
+    final BackupService service = ref.read(backupServiceProvider);
+    if (service.isAndroid) {
+      final bool? proceed = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          title: const Text('انتخاب پوشه پشتیبان'),
+          content: const Text(
+            'در اندروید باید یک زیرپوشه انتخاب کنید (مثلاً داخل '
+            'Documents یا پوشه جدید). انتخاب ریشه حافظه یا پوشه‌های '
+            'محافظت‌شده ممکن نیست.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('انصراف'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('ادامه'),
+            ),
+          ],
+        ),
+      );
+      if (proceed != true) return;
+    }
     final String? path = await FilePicker.platform.getDirectoryPath(
       dialogTitle: 'پوشه پشتیبان را انتخاب کنید',
     );
-    if (path == null || !mounted) return;
-    final AppSettings settings = ref.read(settingsProvider);
-    await ref
-        .read(settingsProvider.notifier)
-        .save(settings.copyWith(backupFolder: path));
+    if (path == null || path.trim().isEmpty || !mounted) return;
+    final String? error = await service.location.validateFolder(path);
     if (!mounted) return;
+    if (error != null) {
+      _message(error);
+      return;
+    }
+    final AppSettings settings = ref.read(settingsProvider);
+    await ref.read(settingsProvider.notifier).save(
+          settings.copyWith(backupFolder: path, backupWarning: ''),
+        );
+    if (!mounted) return;
+    ref.invalidate(backupResolutionProvider);
     ref.invalidate(backupFolderProvider);
     ref.invalidate(backupFilesProvider);
+  }
+
+  Future<void> _resetFolder() async {
+    final AppSettings settings = ref.read(settingsProvider);
+    await ref.read(settingsProvider.notifier).save(
+          settings.copyWith(backupFolder: '', backupWarning: ''),
+        );
+    if (!mounted) return;
+    ref.invalidate(backupResolutionProvider);
+    ref.invalidate(backupFolderProvider);
+    ref.invalidate(backupFilesProvider);
+    _message('مسیر پیش‌فرض پشتیبان بازگردانده شد.');
   }
 
   Future<void> _createBackup() async {
@@ -236,15 +342,52 @@ class _BackupScreenState extends ConsumerState<BackupScreen> {
     final BackupService service = ref.read(backupServiceProvider);
     setState(() => _busy = true);
     try {
-      final String folder = await service.autoBackupFolder(settings);
-      final BackupResult result = await service.createBackup(folder: folder);
+      final BackupFolderResolution resolution =
+          await service.resolveBackupFolder(settings);
+      final BackupResult result =
+          await service.createBackup(folder: resolution.folder);
+      if (resolution.usedFallback && resolution.warning != null) {
+        await ref.read(settingsProvider.notifier).save(
+              settings.copyWith(backupWarning: resolution.warning),
+            );
+      } else if (settings.backupWarning.isNotEmpty) {
+        await ref.read(settingsProvider.notifier).save(
+              settings.copyWith(backupWarning: ''),
+            );
+      }
       if (!mounted) return;
+      ref.invalidate(backupResolutionProvider);
       ref.invalidate(backupFilesProvider);
-      _message('پشتیبان ساخته شد (${toPersianDigits(result.manifest.totalRecords)} رکورد).');
+      final String prefix = resolution.usedFallback && resolution.warning != null
+          ? '${resolution.warning} '
+          : '';
+      final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text(
+            '$prefixپشتیبان ساخته شد '
+            '(${toPersianDigits(result.manifest.totalRecords)} رکورد): '
+            '${result.path}',
+          ),
+          action: SnackBarAction(
+            label: 'اشتراک‌گذاری',
+            onPressed: () => _shareFile(result.path),
+          ),
+        ),
+      );
     } catch (error) {
       _message('پشتیبان‌گیری ناموفق بود: $error');
     } finally {
       if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _shareFile(String path) async {
+    const FileShareService share = FileShareService();
+    final bool ok =
+        await share.shareFile(path, subject: 'پشتیبان ${AppInfo.appName}');
+    if (!ok && mounted) {
+      _message('اشتراک‌گذاری پشتیبان ناموفق بود.');
     }
   }
 

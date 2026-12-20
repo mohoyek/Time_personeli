@@ -4,12 +4,12 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
-import 'package:path_provider/path_provider.dart';
 
 import '../core/app_info.dart';
 import '../core/format.dart';
 import '../data/repository.dart';
 import '../models/app_settings.dart';
+import 'backup_location.dart';
 
 /// Metadata stored inside every backup zip.
 class BackupManifest {
@@ -104,25 +104,35 @@ class BackupException implements Exception {
 /// A backup contains `database.db` and `manifest.json`. Restore always takes
 /// a safety backup first, so one click can undo it.
 class BackupService {
-  BackupService(this.repository);
+  BackupService(this.repository, {BackupLocationService? location})
+      : location = location ?? BackupLocationService();
 
   final Repository repository;
+  final BackupLocationService location;
   static const String _dbEntry = 'database.db';
   static const String _manifestEntry = 'manifest.json';
 
-  Future<Directory> defaultBackupDirectory() async {
-    final Directory docs = await getApplicationDocumentsDirectory();
-    final Directory dir = Directory(p.join(docs.path, 'TimePersoneliBackups'));
-    if (!dir.existsSync()) dir.createSync(recursive: true);
-    return dir;
-  }
+  bool get isAndroid => location.isAndroid;
+
+  Future<Directory> defaultBackupDirectory() =>
+      location.defaultBackupDirectory();
+
+  /// Resolves the effective folder and reports a fallback warning when the
+  /// configured folder is not usable on this platform.
+  Future<BackupFolderResolution> resolveBackupFolder(
+    AppSettings settings,
+  ) =>
+      location.resolve(settings);
 
   /// Folder that is used when the user did not choose one for auto backups.
-  Future<String> autoBackupFolder(AppSettings settings) async {
-    if (settings.backupFolder.trim().isNotEmpty) {
-      return settings.backupFolder.trim();
-    }
-    return (await defaultBackupDirectory()).path;
+  Future<String> autoBackupFolder(AppSettings settings) async =>
+      (await resolveBackupFolder(settings)).folder;
+
+  /// Newest backup in the resolved folder, or null when there is none.
+  Future<BackupFileInfo?> latestBackup(AppSettings settings) async {
+    final String folder = await autoBackupFolder(settings);
+    final List<BackupFileInfo> items = await listBackups(folder);
+    return items.isEmpty ? null : items.first;
   }
 
   Future<BackupResult> createBackup({String? folder, String? note}) async {
@@ -219,11 +229,29 @@ class BackupService {
     final String today = dateKey(DateTime.now());
     if (settings.lastAutoBackupDate == today) return null;
 
-    final String folder = await autoBackupFolder(settings);
-    final BackupResult result = await createBackup(folder: folder);
+    final BackupFolderResolution resolution =
+        await resolveBackupFolder(settings);
+    String folder = resolution.folder;
+    String warning = resolution.usedFallback ? (resolution.warning ?? '') : '';
+    BackupResult result;
+    try {
+      result = await createBackup(folder: folder);
+    } catch (_) {
+      // The folder may have become unwritable after the probe. Fall back once
+      // to the app-specific/documents default and report it.
+      final String fallbackFolder = (await defaultBackupDirectory()).path;
+      if (fallbackFolder == folder) rethrow;
+      folder = fallbackFolder;
+      warning = 'پوشه پشتیبان قابل نوشتن نبود؛ '
+          'پشتیبان در مسیر پیش‌فرض برنامه ذخیره شد.';
+      result = await createBackup(folder: folder);
+    }
     await pruneBackups(folder);
     await repository.saveSettings(
-      settings.copyWith(lastAutoBackupDate: today),
+      settings.copyWith(
+        lastAutoBackupDate: today,
+        backupWarning: warning,
+      ),
     );
     return result.path;
   }

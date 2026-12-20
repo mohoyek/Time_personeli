@@ -8,6 +8,8 @@ import '../../core/leave_balance.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
+import '../../services/backup_service.dart';
+import '../../services/file_share_service.dart';
 import '../theme.dart';
 import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
@@ -39,6 +41,10 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   OvertimeBasis _overtimeBasis = OvertimeBasis.daily;
   OvertimeMode _overtimeMode = OvertimeMode.law;
   bool _isMarried = false;
+  String _backupPath = '';
+  bool _backupIsAndroid = false;
+  bool _hasCustomBackupFolder = false;
+  String _backupWarning = '';
 
   @override
   void initState() {
@@ -49,8 +55,17 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   Future<void> _load() async {
     final AppSettings settings =
         await ref.read(repositoryProvider).loadSettings();
+    final BackupService backupService = ref.read(backupServiceProvider);
+    final BackupFolderResolution backup =
+        await backupService.resolveBackupFolder(settings);
     if (!mounted) return;
     setState(() {
+      _backupPath = backup.folder;
+      _backupIsAndroid = backupService.isAndroid;
+      _hasCustomBackupFolder = settings.backupFolder.trim().isNotEmpty;
+      _backupWarning = backup.usedFallback
+          ? (backup.warning ?? '')
+          : settings.backupWarning;
       _name.text = settings.fullName;
       _job.text = settings.jobTitle;
       _workplace.text = settings.workplace;
@@ -125,6 +140,61 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     setState(() => _saving = false);
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(content: Text('تنظیمات ذخیره شد.')),
+    );
+  }
+
+  Future<void> _copyBackupPath() async {
+    if (_backupPath.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: _backupPath));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('مسیر پشتیبان کپی شد.')),
+    );
+  }
+
+  Future<void> _shareLastBackup() async {
+    final AppSettings settings =
+        await ref.read(repositoryProvider).loadSettings();
+    final BackupFileInfo? latest =
+        await ref.read(backupServiceProvider).latestBackup(settings);
+    if (!mounted) return;
+    if (latest == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('هنوز پشتیبانی ساخته نشده است.')),
+      );
+      return;
+    }
+    const FileShareService share = FileShareService();
+    final bool ok =
+        await share.shareFile(latest.path, subject: 'پشتیبان ${AppInfo.appName}');
+    if (!mounted) return;
+    if (!ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('اشتراک‌گذاری پشتیبان ناموفق بود.')),
+      );
+    }
+  }
+
+  Future<void> _resetBackupPath() async {
+    final AppSettings current =
+        await ref.read(repositoryProvider).loadSettings();
+    final AppSettings next =
+        current.copyWith(backupFolder: '', backupWarning: '');
+    await ref.read(settingsProvider.notifier).save(next);
+    if (!mounted) return;
+    final BackupService backupService = ref.read(backupServiceProvider);
+    final BackupFolderResolution backup =
+        await backupService.resolveBackupFolder(next);
+    if (!mounted) return;
+    setState(() {
+      _backupPath = backup.folder;
+      _backupIsAndroid = backupService.isAndroid;
+      _hasCustomBackupFolder = false;
+      _backupWarning =
+          backup.usedFallback ? (backup.warning ?? '') : '';
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('مسیر پیش‌فرض پشتیبان بازگردانده شد.')),
     );
   }
 
@@ -393,6 +463,91 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                               color: palette.textMuted,
                             ),
                           ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  const _SectionTitle('پشتیبان‌گیری'),
+                  const SizedBox(height: 8),
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(12),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          const Text(
+                            'مسیر ذخیره پشتیبان',
+                            style: TextStyle(
+                                fontSize: 12, fontWeight: FontWeight.w700),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _backupPath.isEmpty ? 'در حال آماده‌سازی...' : _backupPath,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              height: 1.5,
+                              color: palette.textSecondary,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 8,
+                            children: <Widget>[
+                              OutlinedButton.icon(
+                                onPressed: _backupPath.isEmpty
+                                    ? null
+                                    : _copyBackupPath,
+                                icon: const Icon(Icons.copy_all_outlined,
+                                    size: 16),
+                                label: const Text('کپی مسیر'),
+                              ),
+                              if (_backupIsAndroid)
+                                OutlinedButton.icon(
+                                  onPressed: _shareLastBackup,
+                                  icon: const Icon(Icons.share_outlined,
+                                      size: 16),
+                                  label: const Text(
+                                      'اشتراک‌گذاری آخرین بکاپ'),
+                                ),
+                              if (_hasCustomBackupFolder)
+                                TextButton(
+                                  onPressed: _resetBackupPath,
+                                  child: const Text(
+                                      'بازگرداندن به مسیر پیش‌فرض'),
+                                ),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            _backupIsAndroid
+                                ? 'در اندروید پشتیبان‌ها در پوشه مخصوص برنامه '
+                                    'ذخیره می‌شوند و به دسترسی حافظه نیازی نیست. '
+                                    'برای نگهداری یا انتقال، از «اشتراک‌گذاری '
+                                    'آخرین بکاپ» استفاده کنید. انتخاب ریشه حافظه '
+                                    'یا پوشه‌های محافظت‌شده ممکن نیست.'
+                                : 'پوشه پشتیبان را از صفحه «پشتیبان‌گیری و بازیابی» '
+                                    'می‌توانید تغییر دهید.',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              height: 1.7,
+                              color: palette.textMuted,
+                            ),
+                          ),
+                          if (_backupWarning.isNotEmpty) ...<Widget>[
+                            const SizedBox(height: 8),
+                            Text(
+                              _backupWarning,
+                              style: TextStyle(
+                                fontSize: 11,
+                                height: 1.6,
+                                color: palette.noticeText,
+                              ),
+                            ),
+                          ],
                         ],
                       ),
                     ),

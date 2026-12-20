@@ -17,6 +17,7 @@ class AppSettings {
     this.backupFolder = '',
     this.autoBackupEnabled = true,
     this.lastAutoBackupDate = '',
+    this.backupWarning = '',
     this.safetyBackupPath = '',
     this.undoRestorePath = '',
     this.printNote = '',
@@ -49,6 +50,10 @@ class AppSettings {
   final String backupFolder;
   final bool autoBackupEnabled;
   final String lastAutoBackupDate;
+
+  /// Persian notice shown when the selected folder was not writable and the
+  /// app fell back to the default backup folder.
+  final String backupWarning;
   final String safetyBackupPath;
   final String undoRestorePath;
 
@@ -93,6 +98,7 @@ class AppSettings {
     String? backupFolder,
     bool? autoBackupEnabled,
     String? lastAutoBackupDate,
+    String? backupWarning,
     String? safetyBackupPath,
     String? undoRestorePath,
     String? printNote,
@@ -118,6 +124,7 @@ class AppSettings {
         autoBackupEnabled: autoBackupEnabled ?? this.autoBackupEnabled,
         lastAutoBackupDate:
             lastAutoBackupDate ?? this.lastAutoBackupDate,
+        backupWarning: backupWarning ?? this.backupWarning,
         safetyBackupPath: safetyBackupPath ?? this.safetyBackupPath,
         undoRestorePath: undoRestorePath ?? this.undoRestorePath,
         printNote: printNote ?? this.printNote,
@@ -146,6 +153,7 @@ class AppSettings {
         'backup_folder': backupFolder,
         'auto_backup_enabled': autoBackupEnabled ? '1' : '0',
         'last_auto_backup_date': lastAutoBackupDate,
+        'backup_warning': backupWarning,
         'safety_backup_path': safetyBackupPath,
         'undo_restore_path': undoRestorePath,
         'print_note': printNote,
@@ -171,6 +179,7 @@ class AppSettings {
         backupFolder: map['backup_folder'] ?? '',
         autoBackupEnabled: (map['auto_backup_enabled'] ?? '1') == '1',
         lastAutoBackupDate: map['last_auto_backup_date'] ?? '',
+        backupWarning: map['backup_warning'] ?? '',
         safetyBackupPath: map['safety_backup_path'] ?? '',
         undoRestorePath: map['undo_restore_path'] ?? '',
         printNote: map['print_note'] ?? '',
@@ -237,6 +246,7 @@ class AppSettings {
         'backupFolder': backupFolder,
         'autoBackupEnabled': autoBackupEnabled,
         'lastAutoBackupDate': lastAutoBackupDate,
+        'backupWarning': backupWarning,
         'safetyBackupPath': safetyBackupPath,
         'undoRestorePath': undoRestorePath,
         'printNote': printNote,
@@ -262,6 +272,7 @@ class AppSettings {
         backupFolder: (json['backupFolder'] as String?) ?? '',
         autoBackupEnabled: (json['autoBackupEnabled'] as bool?) ?? true,
         lastAutoBackupDate: (json['lastAutoBackupDate'] as String?) ?? '',
+        backupWarning: (json['backupWarning'] as String?) ?? '',
         safetyBackupPath: (json['safetyBackupPath'] as String?) ?? '',
         undoRestorePath: (json['undoRestorePath'] as String?) ?? '',
         printNote: (json['printNote'] as String?) ?? '',
