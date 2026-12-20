@@ -297,7 +297,7 @@ AttendanceReportContent buildAttendanceReportContent(PdfReportData data) {
   return AttendanceReportContent(
     header: _headerData(data, 'گزارش کارکرد'),
     summary: _summaryItems(data.result),
-    dailyHeaders: const <String>[
+    dailyHeaders: <String>[
       'تاریخ',
       'روز',
       'ساعت عادی',
