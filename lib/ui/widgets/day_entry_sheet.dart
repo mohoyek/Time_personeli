@@ -26,6 +26,39 @@ Future<void> showDayEntrySheet(BuildContext context, DateTime date) {
   );
 }
 
+/// Visibility rules for the day sheet rows.
+class DaySheetLayout {
+  const DaySheetLayout({
+    required this.showIntervals,
+    required this.showManualHours,
+    required this.showShiftSelector,
+  });
+
+  factory DaySheetLayout.resolve({
+    required bool attendanceMode,
+    required bool hasIntervalRows,
+    required bool hasManualRow,
+    required bool shiftWorkEnabled,
+  }) {
+    final bool floatingRow =
+        hasIntervalRows || (attendanceMode && !hasManualRow);
+    return DaySheetLayout(
+      showIntervals: floatingRow,
+      showManualHours: !floatingRow,
+      showShiftSelector: shiftWorkEnabled,
+    );
+  }
+
+  /// Intervals, break and add-interval button are shown.
+  final bool showIntervals;
+
+  /// «ساعت عادی» and «اضافه‌کاری (دقیقه)» fields are shown.
+  final bool showManualHours;
+
+  /// The «نوبت‌کاری» selector is shown.
+  final bool showShiftSelector;
+}
+
 class DayEntrySheet extends ConsumerStatefulWidget {
   const DayEntrySheet({super.key, required this.date});
 
@@ -301,9 +334,14 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     final bool hasIntervalRows = _intervals.isNotEmpty;
     // Floating/attendance days never show the manual numeric row. A loaded
     // manual row in a hybrid month stays manual, so mixed months still work.
-    final bool floatingRow = hasIntervalRows || (attendanceMode && !_manualRow);
-    final bool showIntervalBlock = floatingRow;
-    final bool showHours = !floatingRow;
+    final DaySheetLayout layout = DaySheetLayout.resolve(
+      attendanceMode: attendanceMode,
+      hasIntervalRows: hasIntervalRows,
+      hasManualRow: _manualRow,
+      shiftWorkEnabled: _shiftWorkEnabled,
+    );
+    final bool showIntervalBlock = layout.showIntervals;
+    final bool showHours = layout.showManualHours;
     final int effectiveBreak = _break.text.trim().isEmpty
         ? settings.defaultBreakMinutes
         : parseInteger(_break.text);
@@ -394,7 +432,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                       ],
                     ),
                   ],
-                  if (_shiftWorkEnabled) ...<Widget>[
+                  if (layout.showShiftSelector) ...<Widget>[
                     const SizedBox(height: 10),
                     _shiftSelector(),
                   ],
