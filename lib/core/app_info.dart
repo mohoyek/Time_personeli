@@ -17,7 +17,9 @@ class AppInfo {
   /// 5 = attendance mode: clock-in/out and break minutes, plus its settings.
   /// 6 = per-month custom adjustments table and the overtime-mode/marriage
   ///     settings (see `AppDatabase.migrate`).
-  static const int schemaVersion = 6;
+  /// 7 = floating `work_intervals` table, legacy clock migration and the
+  ///     annual leave setting default.
+  static const int schemaVersion = 7;
 
   /// Backup file naming prefix. Files sort lexicographically by time.
   static const String backupPrefix = 'time_personeli_backup_';

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/leave_balance.dart';
 import '../services/attendance_service.dart';
 
 /// Which theme the user picked. Stored as a text value in `settings`.
@@ -29,6 +30,7 @@ class AppSettings {
     this.overtimeMode = OvertimeMode.law,
     this.fixedOvertimeHourlyRate = 0,
     this.isMarried = false,
+    this.annualLeaveDays = defaultAnnualLeaveDays,
   });
 
   /// 8 hours.
@@ -75,6 +77,9 @@ class AppSettings {
   /// When true, the marriage allowance from the rules is added to gross pay.
   final bool isMarried;
 
+  /// Annual leave entitlement in days, used by the leave report.
+  final int annualLeaveDays;
+
   String get displayName => fullName.trim().isEmpty ? 'نام کاربر' : fullName;
 
   bool get usesAttendance => workEntryMode == WorkEntryMode.attendance;
@@ -101,6 +106,7 @@ class AppSettings {
     OvertimeMode? overtimeMode,
     int? fixedOvertimeHourlyRate,
     bool? isMarried,
+    int? annualLeaveDays,
   }) =>
       AppSettings(
         fullName: fullName ?? this.fullName,
@@ -128,6 +134,7 @@ class AppSettings {
         fixedOvertimeHourlyRate:
             fixedOvertimeHourlyRate ?? this.fixedOvertimeHourlyRate,
         isMarried: isMarried ?? this.isMarried,
+        annualLeaveDays: annualLeaveDays ?? this.annualLeaveDays,
       );
 
   Map<String, String> toKeyValue() => <String, String>{
@@ -152,6 +159,7 @@ class AppSettings {
         'overtime_mode': overtimeMode.value,
         'fixed_overtime_hourly_rate': fixedOvertimeHourlyRate.toString(),
         'is_married': isMarried ? '1' : '0',
+        'annual_leave_days': annualLeaveDays.toString(),
       };
 
   factory AppSettings.fromKeyValue(Map<String, String> map) => AppSettings(
@@ -183,7 +191,16 @@ class AppSettings {
         fixedOvertimeHourlyRate:
             _parseInt(map['fixed_overtime_hourly_rate'], 0),
         isMarried: (map['is_married'] ?? '0') == '1',
+        annualLeaveDays: _parseAnnualLeaveDays(map['annual_leave_days']),
       );
+
+  static int _parseAnnualLeaveDays(String? value) {
+    final int? parsed = int.tryParse(value ?? '');
+    if (parsed == null || parsed <= 0 || parsed > maxAnnualLeaveDays) {
+      return defaultAnnualLeaveDays;
+    }
+    return parsed;
+  }
 
   static int _parseInt(String? value, int fallback) {
     final int? parsed = int.tryParse(value ?? '');
@@ -233,6 +250,7 @@ class AppSettings {
         'overtimeMode': overtimeMode.value,
         'fixedOvertimeHourlyRate': fixedOvertimeHourlyRate,
         'isMarried': isMarried,
+        'annualLeaveDays': annualLeaveDays,
       };
 
   factory AppSettings.fromJson(Map<String, dynamic> json) => AppSettings(
@@ -261,6 +279,9 @@ class AppSettings {
         fixedOvertimeHourlyRate:
             (json['fixedOvertimeHourlyRate'] as num?)?.toInt() ?? 0,
         isMarried: (json['isMarried'] as bool?) ?? false,
+        annualLeaveDays: _parseAnnualLeaveDays(
+          (json['annualLeaveDays'] as num?)?.round().toString(),
+        ),
       );
 
   String encode() => jsonEncode(toJson());

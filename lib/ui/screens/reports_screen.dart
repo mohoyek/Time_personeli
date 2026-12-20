@@ -3,10 +3,14 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../core/format.dart';
+import '../../core/labels.dart';
+import '../../core/leave_report.dart';
 import '../../models/app_settings.dart';
 import '../../models/jalali_month.dart';
 import '../../models/monthly_calc.dart';
 import '../../models/payroll_result.dart';
+import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
 import '../../services/file_share_service.dart';
 import '../../services/month_payroll_service.dart';
@@ -74,6 +78,8 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
               subtitle: 'حقوق و مزایا، کسورات، خالص پرداختی و امضا',
               printLabel: 'چاپ فیش حقوقی',
             ),
+            const SizedBox(height: 14),
+            const _LeaveReportCard(),
             const SizedBox(height: 10),
             _actionTile(
               icon: Icons.table_view_outlined,
@@ -347,5 +353,172 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(text)));
+  }
+}
+
+
+/// Yearly leave report card (Section 6). Entitled paid leave only.
+class _LeaveReportCard extends ConsumerStatefulWidget {
+  const _LeaveReportCard();
+
+  @override
+  ConsumerState<_LeaveReportCard> createState() => _LeaveReportCardState();
+}
+
+class _LeaveReportCardState extends ConsumerState<_LeaveReportCard> {
+  int? _selectedYear;
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
+    final AppSettings settings = ref.watch(settingsProvider);
+    final AsyncValue<List<WorkDay>> leaveAsync =
+        ref.watch(leaveDaysProvider);
+    final List<WorkDay> days =
+        leaveAsync.asData?.value ?? const <WorkDay>[];
+    final int currentYear = JalaliMonth.current().year;
+    final List<int> years =
+        leaveYears(days, currentYear: currentYear);
+    final int selectedYear =
+        years.contains(_selectedYear) ? _selectedYear! : currentYear;
+    final LeaveYearReport report = buildLeaveReport(
+      year: selectedYear,
+      annualLeaveDays: settings.annualLeaveDays,
+      workDays: days,
+    );
+
+    Widget row(String label, String value, {Color? color, bool bold = false}) =>
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  label,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: bold ? FontWeight.w700 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              Text(
+                value,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: bold ? FontWeight.w700 : FontWeight.w600,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+        );
+
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: palette.primarySoft,
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                  child: Icon(
+                    Icons.beach_access_outlined,
+                    size: 20,
+                    color: palette.primary,
+                  ),
+                ),
+                const SizedBox(width: 10),
+                const Expanded(
+                  child: Text(
+                    'گزارش مرخصی',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            if (leaveAsync.isLoading && days.isEmpty) ...<Widget>[
+              const LinearProgressIndicator(minHeight: 2),
+              const SizedBox(height: 10),
+            ],
+            DropdownButtonFormField<int>(
+              value: selectedYear,
+              decoration: const InputDecoration(labelText: 'سال'),
+              items: <DropdownMenuItem<int>>[
+                for (final int year in years)
+                  DropdownMenuItem<int>(
+                    value: year,
+                    child: Text('${toPersianDigits(year)}'),
+                  ),
+              ],
+              onChanged: (int? value) {
+                if (value != null) {
+                  setState(() => _selectedYear = value);
+                }
+              },
+            ),
+            const SizedBox(height: 8),
+            row(
+              'سهمیه سالانه',
+              '${toPersianDigits(report.entitlementDays)} روز',
+            ),
+            row(
+              'مرخصی استحقاقی استفاده‌شده',
+              '${toPersianDigits(report.usedDays)} روز',
+            ),
+            row(
+              'مانده',
+              '${toPersianDigits(report.remainingDays)} روز',
+              color: report.isNegative ? palette.danger : palette.success,
+              bold: true,
+            ),
+            if (report.isNegative) ...<Widget>[
+              const SizedBox(height: 4),
+              Text(
+                'مانده مرخصی منفی است؛ استفاده بیشتر از سهمیه سالانه است.',
+                style: TextStyle(fontSize: 11, color: palette.danger),
+              ),
+            ],
+            const SizedBox(height: 10),
+            const Text(
+              'ریز ماهانه',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+            const SizedBox(height: 4),
+            if (report.monthlyUsage.isEmpty)
+              Text(
+                'در این سال مرخصی استحقاقی ثبت نشده است.',
+                style: TextStyle(fontSize: 11, color: palette.textMuted),
+              )
+            else
+              ...report.monthlyUsage.map(
+                (LeaveMonthUsage usage) => row(
+                  jalaliMonthNames[usage.month - 1],
+                  '${toPersianDigits(usage.usedDays)} روز',
+                ),
+              ),
+            const SizedBox(height: 6),
+            Text(
+              'مرخصی استعلاجی و بدون حقوق در «استفاده‌شده» و مانده حساب '
+              'نمی‌شود.',
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.7,
+                color: palette.textMuted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
   }
 }

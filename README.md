@@ -209,8 +209,8 @@ lib/
   main.dart                 app start: first frame + async splash, then DB open/seed/backup
   app.dart                  MaterialApp: fa_IR locale, RTL, Vazirmatn, light + dark theme
   core/                     format helpers (Persian digits, rial, Jalali dates), labels
-  models/                   JalaliMonth, LawParameters, LawVersion, WorkDay, Mission,
-                            PayrollResult, MonthlyCalc, AppSettings (+ AppThemeMode)
+  models/                   JalaliMonth, LawParameters, LawVersion, WorkDay, WorkInterval,
+                            Mission, PayrollResult, MonthlyCalc, AppSettings (+ AppThemeMode)
   data/                     AppDatabase (schema/migrations), Repository (all SQL)
   services/
     payroll_service.dart        pure calculation engine (no DB, no Flutter)
@@ -232,6 +232,14 @@ lib/
 test/
   payroll_service_test.dart formulas, mission/leave rules, snapshot immutability
   month_payroll_service_test.dart month snapshot and adjustments flow
+  annual_leave_setting_test.dart annual leave setting, validation and settings screen
+  leave_balance_test.dart   entitled/sick/unpaid balance mapping
+  monthly_required_test.dart per-month required hours, working days, overtime bases
+  work_intervals_test.dart  floating intervals, validation and totals
+  unpaid_leave_test.dart    unpaid leave deduction and base reduction
+  leave_report_test.dart    yearly leave report filtering and balance
+  migration_v7_test.dart    schema 7 interval migration, old snapshots, idempotency
+  export_adjustments_test.dart PDF/Excel intervals and unpaid leave line
   pdf_report_test.dart      PDF report content and generation tests
   pdf_text_shaper_test.dart ZWNJ and Persian shaping tests
   jalali_date_test.dart     Jalali date boundary formatting tests
@@ -258,18 +266,19 @@ Only **Vazirmatn Regular and Bold** are embedded; no other weight is listed in
 | Table | Purpose |
 | --- | --- |
 | `law_versions` | one row per rule version: `label`, `effective_from`, full `parameters` JSON (including marriage allowance and fixed benefits), `note`, `created_at` |
-| `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `is_holiday`, `leave_type`, `mission_id`, `note` |
+| `work_days` | one row per day: `regular_hours`, `overtime_minutes`, `night_hours`, `clock_in_minutes`, `clock_out_minutes`, `break_minutes`, `is_holiday`, `leave_type`, `mission_id`, `note` (the old clock columns stay in the table for old data; new floating rows use `work_intervals`) |
+| `work_intervals` | floating-mode intervals per day: `work_date` (same date key as `work_days`), `start_minutes`, `end_minutes`, `break` is still the day-level `work_days.break_minutes`, `created_at`; index `idx_work_intervals_date` |
 | `missions` | `start_date`, `end_date`, `days`, `destination`, `allowance_per_day_rial`, `note` |
 | `monthly_calcs` | one row per Jalali month: rule version id + label, **full parameter snapshot**, computed result JSON (including benefit and adjustment snapshot), `computed_at` |
 | `monthly_adjustments` | per-month custom benefits/deductions: `year_month`, `kind` (`benefit` / `deduction`), `name`, `amount`, `is_insurable`, `is_taxable`, `note`, `created_at` |
-| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode**, **work entry mode, daily/monthly required minutes, default break, overtime basis, overtime mode, fixed overtime hourly rate, married flag** |
+| `settings` | key/value: name, job title, workplace, personnel code, insurance number, backup folder, auto-backup flag, last auto-backup date, safety/undo paths, print note, copies, **theme mode**, **work entry mode, annual leave days, per-month required minutes (`monthly_required_minutes_<YYYY-MM>`), default break, overtime basis, overtime mode, fixed overtime hourly rate, married flag**. Old `daily_required_minutes` / `monthly_required_minutes` keys stay in existing databases unused and are not deleted |
 
 See sections 16–26 for work entry modes, units, the overtime basis and modes, rule versions,
 marriage allowance, fixed benefits, monthly adjustments, labels and migration notes.
 
 ### Schema migrations
 
-`AppInfo.schemaVersion` is now **6**. Version 1 is the MVP baseline; the full history is in
+`AppInfo.schemaVersion` is now **7**. Version 1 is the MVP baseline; the full history is in
 section 20.
 
 * **Version 2** adds the appearance setting. `settings` is a key/value table, so no column
@@ -278,6 +287,11 @@ section 20.
   device) and keep their data; a user who already picked a theme keeps that value.
   `AppSettings` also falls back to `system` when the key is missing, so an old backup
   restores without an error.
+* **Version 7** adds the `work_intervals` table and index, copies every old `work_days`
+  row that has both `clock_in_minutes` and `clock_out_minutes` into one interval when no
+  interval exists yet (`NOT EXISTS` guard), and inserts `annual_leave_days = 26` once with
+  `ConflictAlgorithm.ignore`. Running the migration again creates no duplicates and never
+  touches `monthly_calcs`. Old snapshots keep their original numbers.
 
 **Rule immutability.** Editing rules always inserts a new `law_versions` row. A saved
 `monthly_calcs` row keeps its own copy of the parameters and result. Therefore reprinting
@@ -308,12 +322,13 @@ marriagePay       = marriageAllowance if is_married and amount > 0 else 0
 monthBenefits     = marriagePay + applied fixed benefits + custom benefits
 gross             = base + seniority + housing + food + overtime
                     + night + holiday + mission + monthBenefits
-insuranceBase     = sum of insurable parts (mission is never insurable;
-                    each benefit follows its own insurable flag),
-                    capped by insuranceCeilingRial (0 = no cap)
+grossAfterUnpaid  = gross - unpaidLeaveDeduction
+insuranceBase     = max(0, sum of insurable parts of grossAfterUnpaid
+                    (mission is never insurable; each benefit follows its own
+                    insurable flag)), capped by insuranceCeilingRial (0 = no cap)
 insuranceEmployee = insuranceBase * employeeInsuranceRate    (default 7%)
 insuranceEmployer = insuranceBase * employerInsuranceRate    (default 23%)
-taxableParts      = gross - non-taxable benefits
+taxableParts      = grossAfterUnpaid - non-taxable benefits
                     (each benefit follows its own taxable flag)
 taxableIncome     = max(0, taxableParts - insuranceEmployee - taxExemptionMonthlyRial)
 tax               = progressive brackets on taxableIncome
@@ -330,8 +345,16 @@ Mission allowance is **not** insurance-bearing by default.
 **Leave + mission on the same day**: mission wins. The day is paid as a mission day and the
 leave does not add a paid-leave day or a deduction. The UI shows a hint for this case.
 
-**Unpaid leave** deducts one `dailyRate` per day when `deductUnpaidLeave` is true.
-Paid leave and sick leave do not change the monthly base salary.
+**Unpaid leave** deducts one daily wage per unpaid day when `deductUnpaidLeave` is true:
+`unpaidLeaveDeduction = dailyRate × unpaidDays`, where **daily wage source = the rule's
+monthly base salary divided by its daily divisor** (`baseMonthlySalaryRial / dailyDivisor`,
+default 30; there is no separate daily base parameter in `LawParameters`). The unpaid amount
+is not earned: the same amount is removed from the gross used for the insurance and tax
+bases before insurance/tax are computed, with both bases clamped at >= 0. The payslip shows
+one deduction line «کسور مرخصی بدون حقوق (X روز)»; displayed earning rows sum to gross,
+displayed deduction rows sum to total deductions and `net = gross − deductions`. Paid leave
+and sick leave do not change the monthly base salary. Old snapshots keep their stored
+numbers; this applies only when a month is calculated or recalculated.
 
 **Holiday work** pays the extra percentage only (`holidayExtraRate`), because the monthly
 base salary already covers the day.
@@ -368,9 +391,10 @@ The backup contains no credentials or secrets. The SQLite file itself is never c
 
 ### Excel (`excel` package)
 
-* Sheet 1 «کارکرد روزانه»: Jalali date, weekday, regular/overtime/night hours, holiday,
-  leave, mission, note, plus a totals row.
-* Sheet 2 «خلاصه ماه»: settings header, all earnings and deductions (including marriage, fixed benefits and custom entries when present), overtime mode label, net pay. Numeric value cells are right-aligned.
+* Sheet 1 «کارکرد روزانه»: Jalali date, weekday, entry/exit, regular/overtime/night hours,
+  holiday, leave, mission, note, compact intervals `بازه‌ها` (for example «۰۸:۰۰-۱۲:۰۰، ۱۳:۰۰-۱۷:۰۰»)
+  and numeric `جمع کارکرد (دقیقه)` (interval sum minus the day-level break for floating rows), plus a totals row.
+* Sheet 2 «خلاصه ماه»: settings header, all earnings and deductions (including marriage, fixed benefits and custom entries when present), overtime mode label, net pay. When there is unpaid leave, the unpaid deduction row is shown with its days count («کسور مرخصی بدون حقوق (X روز)»). Numeric value cells are right-aligned.
 * Sheet 3 `Adjustments`: only when the month has custom adjustments. Columns: kind, name, amount (numeric), insurable, taxable, note.
 * Both sheets are RTL (`sheet.isRTL = true`).
 * Hours and amounts are written as `DoubleCellValue` / `IntCellValue`, so Excel treats them
@@ -384,15 +408,16 @@ The page is always white with black text, in light and dark mode alike.
 
 * **گزارش کارکرد (attendance report)** — header with person name, job title, company,
   month and Jalali generation date; summary strip (work days, regular hours, overtime,
-  night shift, mission days); daily table (date, weekday, regular hours, overtime, night
-  shift, holiday flag, leave type, mission destination/note); hour/day totals line.
+  night shift, mission days); daily table (date, weekday, regular hours, overtime,   night shift, holiday flag, leave type, mission destination/note, compact intervals
+  `بازه‌ها` and `جمع کارکرد`); hour/day totals line with `جمع کارکرد` from interval sum minus
+  break (manual rows use regular hours + overtime minutes).
   It contains **no monetary amounts anywhere** (no salary, benefits, deductions or net pay).
 * **فیش حقوقی (payslip)** — same header with the title «فیش حقوقی»; the same work
   summary strip plus the overtime mode label; the «حقوق و مزایا» table lists all earning
   lines (base salary, seniority, housing, food, overtime, night, holiday, mission,
   marriage allowance, fixed benefits and each custom monthly benefit) and its total
   includes them all; the «کسورات» table lists all deduction lines (employee insurance,
-  tax, unpaid leave, other deductions and each custom monthly deduction) and its total
+  tax, unpaid leave as «کسور مرخصی بدون حقوق (X روز)» when above 0, other deductions and each custom monthly deduction) and its total
   includes them all; then the net-pay banner, signature lines and a footer with
   personnel/insurance identity and page number. The old standalone «مزایای ماه» and
   «کسورات ماه» boxes are removed. Displayed rows sum exactly to the displayed totals and
@@ -499,6 +524,14 @@ start, not database work. Section 14 says what could not be measured.
 | Custom benefit | In «حقوق» press «افزودن مزایا», add a benefit with both checkboxes: it must appear in gross/insurance/tax and in PDF/Excel after recalculation |
 | Custom deduction | Press «افزودن کسورات», add a deduction: only net pay must drop; delete it and recalculate: it must disappear |
 | Old backup | Restore a backup made before this version: the data must open and overtime must show in minutes |
+| Annual leave setting | «تنظیمات» shows «سهمیه مرخصی سالانه (روز)» with default 26; the old «موظفی روزانه»/«موظفی ماهانه» fields are gone; 0 or above 60 shows a Persian error |
+| Per-month required hours | In «حقوق» enter «موظفی این ماه (ساعت)» (for example 177.5); reopen the month: it shows the saved value; a new month prefills from the previous month or 176 |
+| Calculated working days | «حقوق» shows «روزهای کاری محاسبه‌شده» and derived «موظفی روزانه»; mark a non-Friday day as تعطیل and check it is subtracted once; a Friday marked تعطیل is not subtracted twice |
+| Multiple intervals | Switch to «شناور», add two intervals (08:00–12:00 and 13:00–17:00) with break 30: preview shows 7:30 and the day saves both intervals |
+| Interval validation | Try an empty interval, equal start/end, or overlapping intervals: each shows a Persian error; an overnight interval shows «شیفت شب» and can be saved; a day over 16 hours still saves with a warning |
+| Unpaid leave deduction | Mark one day «بدون حقوق» and recalculate: payslip shows «کسور مرخصی بدون حقوق (۱ روز)» equal to base monthly salary / daily divisor, insurance and tax are lower, and net = جمع حقوق و مزایا − جمع کسورات |
+| Leave report | Open «گزارش‌ها» → «گزارش مرخصی»: choose a year, check سهمیه سالانه, entitled used days, remaining (negative highlighted) and monthly breakdown; sick and unpaid days are not counted as used |
+| Leave balance types | Mark entitled, sick and unpaid days in one year: only entitled days reduce the remaining balance |
 
 ---
 
@@ -612,22 +645,35 @@ converted by it.
   hours. Nothing else changes. The day sheet has the input fields only (regular hours,
   overtime minutes, night shift, holiday toggle, leave, mission, note) and the Save
   button; the old shortcut preset chips were removed.
-* **شناور (attendance)** — the label is «شناور»; the internal id stays `attendance`. You pick clock-in and clock-out with a 24-hour time
-  picker (or press «اکنون» for the current time) and enter the day's break in minutes.
-  The break field starts from the default break setting. The sheet shows the worked time
-  live («۲ ساعت و ۲۰ دقیقه») and warns when both times are equal or when the day is over
-  16 hours; it still lets you save.
+* **شناور (attendance)** — the label is «شناور»; the internal id stays `attendance`.
+  A day holds a list of intervals in the new `work_intervals` table
+  (`work_date`, `start_minutes`, `end_minutes`, `created_at`; index on `work_date`).
+  The day sheet lists the intervals of that day; each row has start and end 24-hour
+  pickers (Persian digits), «اکنون شروع» / «اکنون پایان» buttons and a delete icon.
+  «افزودن بازه» adds another interval. The break is still a separate per-day input
+  (`work_days.break_minutes`, starting from the default break); gaps between intervals are
+  never auto-computed into the break.
+  Worked minutes = sum of raw interval durations (an overnight interval with end < start
+  adds 1440) minus the day-level break, clamped at >= 0. The live preview uses
+  `formatMinutes` («۲ ساعت و ۲۰ دقیقه»).
+  Validation shows Persian errors for an empty/incomplete interval, start == end, times
+  outside 00:00–23:59 and overlapping intervals in the same day (including overlaps across
+  midnight). An overnight interval is allowed and shows «شیفت شب». A day over 16 hours still
+  saves with a warning. See section 29 for balance rules.
 
 The mode label is **«شناور»**. The internal identifier stays `attendance` (enum value, DB values
 and the `work_entry_mode` setting are unchanged), so existing data keeps working.
 
 Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری». Switching modes never rewrites a row:
 
-* A row **with** clock-in and clock-out is an attendance row, even if the app is now in
-  manual mode.
-* A row **without** clock times is a manual row, even if the app is now in attendance
-  mode. In attendance mode such a row still shows its hour fields, so its data stays
-  editable.
+* A row **with intervals** (or legacy clock-in/clock-out columns) is a floating row, even
+  if the app is now in manual mode. Legacy clock rows are migrated into one interval by
+  schema 7; the old clock columns stay in the table but new logic/UI ignores them when
+  intervals exist. The migration is idempotent (a `NOT EXISTS` guard prevents duplicates).
+* A row **without** intervals or legacy clock times is a manual row, even if the app is
+  now in floating mode. In floating mode such a row still shows its hour fields, so its
+  data stays editable. Manual overtime is still entered directly in minutes and is never
+  altered by required hours.
 * A month can therefore mix both kinds of rows. Payroll handles each row by its own type.
 
 ## 17. Units
@@ -645,31 +691,44 @@ Switch in «تنظیمات ← تنظیمات حضور و اضافه‌کاری�
   database.
 * Dates, times, IDs and phone-like numbers are never formatted with thousand separators.
 
-## 18. Overtime basis
+## 18. Overtime basis and per-month required hours
 
-Set in «تنظیمات ← مبنای اضافه‌کاری»:
+Set the basis in «تنظیمات ← مبنای اضافه‌کاری». Required hours are **no longer in
+Settings**: «موظفی روزانه» and «موظفی ماهانه» were removed from the Settings screen. The old
+`daily_required_minutes` / `monthly_required_minutes` keys may remain in existing databases
+unused and are not deleted.
 
-* **روزانه (daily)**: each day, `max(0, worked − موظفی روزانه)`.
-* **ماهانه (monthly)**: `max(0, sum of worked minutes − موظفی ماهانه)`.
+The monthly required hours are entered per Jalali month in the Monthly Payroll screen under
+«موظفی این ماه (ساعت)»:
 
-**Required hours are now entered in hours.** The Settings labels are «موظفی روزانه» and
-«موظفی ماهانه». You type decimal hours (8 or 7.5); the value is stored as **minutes** with
-`round(hours × 60)`. The keys `daily_required_minutes` / `monthly_required_minutes` are
-unchanged and existing stored minutes stay as they are (no data migration). Under each field
-the compact `H:MM` form is shown (480 → «۸:۰۰»). Daily above 24 hours and monthly above
-300 hours are rejected with a Persian message.
+* Decimal hours are allowed (for example 176 or 177.5); the value is stored as minutes
+  `round(hours × 60)` in the existing key/value `settings` table under the key
+  `monthly_required_minutes_<YYYY-MM>` (for example `monthly_required_minutes_1404-01`).
+  No new table is used.
+* **Prefill:** show the month's own saved value if present; otherwise the previous month's
+  saved value if present; otherwise 176 hours (10560 minutes). The user can edit it.
+* **Working days of the Jalali month:** all days of the month, minus Fridays
+  (`persianWeekdayIndex(date) == 6`), minus days in `work_days` for that month marked as
+  holiday (the existing تعطیل toggle). A Friday that is also marked holiday is subtracted
+  only once.
+* **Derived daily required:** `round(monthly_required_minutes / working_days)`. The screen
+  shows «روزهای کاری محاسبه‌شده: X روز» and «موظفی روزانه: Y» (compact H:MM). If
+  working days is 0, the calculation falls back to 30 days and shows a Persian warning.
+* **Overtime basis:** `monthly`: `max(0, sum worked minutes of month − monthly required
+  minutes)`. `daily`: `sum over working days of max(0, worked day − daily required
+  minutes)`. Both values are shown in the monthly summary as before; payroll uses the
+  selected basis. Overtime pricing itself is unchanged.
+* **Manual rows:** in manual mode overtime is entered directly by the user; the monthly
+  required field may be shown for reference but never alters manual overtime and does not
+  block saving manual days. `monthly` overtime = attendance worked sum above monthly
+  required + manual overtime; `daily` overtime = attendance daily excess over derived daily
+  required + manual overtime.
+* **Snapshot:** `monthly_calcs.result` stores `monthly_required_minutes`,
+  `working_days_count` and `daily_required_minutes`. Old snapshots without these fields
+  decode as 0 and keep their original numbers; they are never recomputed.
 
-Both values are computed and shown in the monthly summary and the PDF; payroll uses the
-selected one. Payroll pricing itself is unchanged: the chosen minutes are converted to
-hours and multiplied by the hourly rate and the rule multiplier.
-
-Hybrid months: manual rows bring their own overtime, and monthly-basis overtime is
-computed from the attendance days against the monthly requirement. A manual day counts
-as `regular hours × 60 + overtime minutes` when the worked total is summed. This follows
-the literal definition above; it is not a labour-law ruling.
-
-Changing the settings never changes a saved month. Recalculate and save to write a new
-snapshot.
+Changing the required value or settings never changes a saved month. Recalculate and save
+to write a new snapshot.
 
 ## 19. Rule versions
 
@@ -684,7 +743,7 @@ snapshot.
 
 ## 20. Migration notes
 
-Schema history (`AppInfo.schemaVersion` = **6**):
+Schema history (`AppInfo.schemaVersion` = **7**):
 
 | Version | Change |
 | --- | --- |
@@ -694,6 +753,7 @@ Schema history (`AppInfo.schemaVersion` = **6**):
 | 4 | `work_days.overtime_hours` → `overtime_minutes` (integer minutes) |
 | 5 | `work_days.clock_in_minutes`, `clock_out_minutes`, `break_minutes` and the attendance settings |
 | 6 | `monthly_adjustments` table; settings keys `overtime_mode`, `fixed_overtime_hourly_rate`, `is_married` |
+| 7 | `work_intervals` table + `idx_work_intervals_date` index; legacy clock-in/out rows copied into one interval; `annual_leave_days = 26` setting inserted when missing |
 
 The hours column is **dropped**: the table is rebuilt (rows copied with
 `round(hours × 60)`), because older Android SQLite builds do not support
@@ -706,6 +766,15 @@ settings are rows. Schema 6 only creates `monthly_adjustments` and inserts the m
 settings keys with `ConflictAlgorithm.ignore`. Old parameter and snapshot JSON decodes the
 new fields as 0 / the documented flag defaults, so old saved months render exactly their
 original numbers and no `monthly_calcs` row is migrated.
+
+**Schema 7 (floating intervals).** `work_intervals` is created with `IF NOT EXISTS`, and
+the migration copies each `work_days` row that has both clock values and no existing
+interval using an `INSERT ... SELECT ... WHERE NOT EXISTS` guard. Running it twice creates
+no duplicate and changes no old `work_days` clock columns. Per-month required hours use the
+key/value `settings` table (`monthly_required_minutes_<YYYY-MM>`), so no column or table is
+added for them. Old snapshots without the new required fields keep their stored numbers and
+decode the missing fields as 0. `annual_leave_days` defaults to 26 and existing values are
+preserved (`ConflictAlgorithm.ignore`).
 
 **Restore of an old backup**: restore is allowed. The zip's `database.db` is written over
 the current file and reopened, which runs the same migrations as a normal app start. A
@@ -783,17 +852,18 @@ The «حقوق» screen has two buttons: «افزودن مزایا» and «اف�
   summary rows and an `Adjustments` sheet (kind, name, amount, insurable, taxable, note)
   only when the month has adjustments.
 
-## 26. Labels: شناور and required hours
+## 26. Labels: شناور and leave settings
 
-* **Attendance mode is now labeled شناور.** The internal identifier is still `attendance`
+* **Attendance mode is labeled شناور.** The internal identifier is still `attendance`
   (enum value, DB values and the `work_entry_mode` key unchanged), so migrations and
-  snapshots are not affected. Clock-in/clock-out entry behavior is unchanged.
-* **Required hours are now entered in hours.** «موظفی روزانه» and «موظفی ماهانه» accept
-  decimal hours (8 or 7.5) and store **minutes** with `round(hours × 60)`. The keys
-  `daily_required_minutes` / `monthly_required_minutes` are unchanged and existing stored
-  minutes stay as they are (no data migration). The compact `H:MM` form is shown under each
-  field (480 → «۸:۰۰»). Daily above 24 hours and monthly above 300 hours are rejected with a
-  Persian message.
+  snapshots are not affected. Floating days now use multiple intervals (section 16).
+* **Settings changes:** «موظفی روزانه» and «موظفی ماهانه» were removed from the Settings
+  screen; required hours are now entered per month in the Payroll screen (section 18).
+  The old database keys stay unused and are not deleted.
+* **Annual leave entitlement:** «تنظیمات» has «سهمیه مرخصی سالانه (روز)» — integer days,
+  default **26**, stored in the existing `settings` key/value table under `annual_leave_days`.
+  Values must be greater than 0 and at most 60; invalid input shows a Persian error.
+  Entitlement is used by the leave balance and the yearly leave report (sections 29 and 30).
 
 ## 27. Phase 2 (payslip) — done
 
@@ -818,3 +888,38 @@ Run before sharing a release:
 - [ ] Make a backup, delete the database with the app closed, restore the backup, and
       check the data.
 - [ ] Verify the real 1404 rule values in «قوانین» against the official circulars.
+
+## 29. Leave balance and unpaid deduction
+
+Leave types come from the existing `LeaveType` enum / leave dropdown; no labels or field
+names are hardcoded:
+
+* **استحقاقی (`paid`)** — counts toward annual leave used.
+* **استعلاجی (`sick`)** — does **not** count toward the annual balance and causes no pay
+deduction from this rule.
+* **بدون حقوق (`unpaid`)** — does **not** count toward the annual balance and **does**
+  reduce pay.
+* Any other leave type has no balance effect and no deduction unless already handled
+  elsewhere. There is no hourly leave and no carry-over from the previous year.
+* Entitlement comes from `annual_leave_days` (default 26). Remaining = entitlement − used
+  entitled days; it can be negative.
+* **Unpaid deduction:** one daily wage per unpaid day in the month. Daily wage source is
+  the rule's `baseMonthlySalaryRial / dailyDivisor` (default 30). The deduction is applied
+  before insurance and tax base computation: gross used for the bases is reduced by the
+  same amount, both bases are clamped at >= 0, then insurance and tax are computed.
+  The payslip shows «کسور مرخصی بدون حقوق (X روز)» in the deductions table and
+  `net = gross − deductions`. Old snapshots are not changed; recalculation writes a new
+  snapshot.
+
+## 30. Yearly leave report
+
+In «گزارش‌ها» → «گزارش مرخصی» (no PDF/Excel export for this report):
+
+* **Year selector:** Jalali year, default current year; the list contains all years with
+  any leave data plus the current year.
+* **For the selected year:** «سهمیه سالانه» (from the setting), «مرخصی استحقاقی
+  استفاده‌شده» (count of entitled days only), «مانده» = entitlement − used (negative shows a
+  warning), and a compact monthly breakdown (month name and entitled days used, only months
+  with more than zero).
+* Sick and unpaid days are not included in «استفاده‌شده» or the remaining balance. No hourly
+  leave and no carry-over are added.

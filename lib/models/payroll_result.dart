@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/format.dart';
 import 'monthly_adjustment.dart';
 
 /// One row of an earnings/deduction breakdown in a payslip.
@@ -48,6 +49,9 @@ class PayrollResult {
     this.dailyBasisOvertimeMinutes = 0,
     this.monthlyBasisOvertimeMinutes = 0,
     this.overtimeBasis = 'daily',
+    this.monthlyRequiredMinutes = 0,
+    this.workingDaysCount = 0,
+    this.dailyRequiredMinutes = 0,
     this.overtimeMode = 'law',
     this.fixedOvertimeHourlyRateRial = 0,
     this.isMarried = false,
@@ -104,6 +108,12 @@ class PayrollResult {
 
   /// 'daily' or 'monthly'.
   final String overtimeBasis;
+
+  /// Per-month required hours snapshot (Section 2). Old snapshots without
+  /// these fields decode as 0 and keep their original numbers.
+  final int monthlyRequiredMinutes;
+  final int workingDaysCount;
+  final int dailyRequiredMinutes;
 
   /// 'law' or 'fixed_hourly'. Stored in the snapshot so a saved month keeps
   /// the mode it was calculated with.
@@ -278,7 +288,10 @@ class PayrollResult {
         if (unpaidLeaveDeductionRial > 0)
           PayrollLine(
               key: 'unpaidLeave',
-              label: 'کسر مرخصی بدون حقوق',
+              label: unpaidLeaveDays > 0
+                  ? 'کسور مرخصی بدون حقوق '
+                      '(${toPersianDigits(unpaidLeaveDays)} روز)'
+                  : 'کسر مرخصی بدون حقوق',
               amountRial: unpaidLeaveDeductionRial),
         if (otherDeductionsRial > 0)
           PayrollLine(
@@ -321,6 +334,9 @@ class PayrollResult {
         'dailyBasisOvertimeMinutes': dailyBasisOvertimeMinutes,
         'monthlyBasisOvertimeMinutes': monthlyBasisOvertimeMinutes,
         'overtimeBasis': overtimeBasis,
+        'monthly_required_minutes': monthlyRequiredMinutes,
+        'working_days_count': workingDaysCount,
+        'daily_required_minutes': dailyRequiredMinutes,
         'overtime_mode': overtimeMode,
         'fixed_overtime_hourly_rate': fixedOvertimeHourlyRateRial,
         'is_married': isMarried,
@@ -387,6 +403,9 @@ class PayrollResult {
               ? i('overtimeMinutes')
               : (d('overtimeHours') * 60).round()),
       overtimeBasis: (json['overtimeBasis'] as String?) ?? 'daily',
+      monthlyRequiredMinutes: i('monthly_required_minutes'),
+      workingDaysCount: i('working_days_count'),
+      dailyRequiredMinutes: i('daily_required_minutes'),
       overtimeMode: (json['overtime_mode'] as String?) ?? 'law',
       fixedOvertimeHourlyRateRial: i('fixed_overtime_hourly_rate'),
       isMarried: (json['is_married'] as bool?) ?? false,

@@ -1,3 +1,4 @@
+import '../core/payroll_requirements.dart';
 import '../data/repository.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
@@ -39,6 +40,8 @@ class MonthPayrollService {
     final List<MonthlyAdjustment> adjustments =
         await repository.monthlyAdjustments(month.key);
     final AppSettings settings = await repository.loadSettings();
+    final int requiredMinutes =
+        await repository.monthlyRequiredMinutesFor(month);
     return PayrollInputs(
       month: month,
       lawVersion: version,
@@ -46,6 +49,7 @@ class MonthPayrollService {
       missions: missions,
       settings: settings,
       adjustments: adjustments,
+      monthlyRequiredMinutes: requiredMinutes,
     );
   }
 
@@ -60,9 +64,18 @@ class MonthPayrollService {
     final LawParameters parameters =
         version?.parameters ?? LawParameters.initial();
     final AppSettings settings = inputs.settings;
+    final int monthlyRequired = inputs.monthlyRequiredMinutes;
+    final MonthRequirement requirement = deriveMonthRequirement(
+      month: inputs.month,
+      workDays: inputs.workDays,
+      monthlyRequiredMinutes: monthlyRequired,
+    );
     final AttendanceMonth month = AttendanceMonth.fromDays(
       inputs.workDays,
       settings: settings,
+      dailyRequiredMinutes: requirement.dailyRequiredMinutes,
+      monthlyRequiredMinutes: monthlyRequired,
+      month: inputs.month,
     );
 
     return _payroll.calculate(
@@ -76,6 +89,9 @@ class MonthPayrollService {
       dailyBasisOvertimeMinutes: month.breakdown.dailyBasisMinutes,
       monthlyBasisOvertimeMinutes: month.breakdown.monthlyBasisMinutes,
       overtimeBasis: settings.overtimeBasis.name,
+      monthlyRequiredMinutes: monthlyRequired,
+      workingDaysCount: requirement.workingDaysCount,
+      dailyRequiredMinutes: requirement.dailyRequiredMinutes,
       overtimeMode: settings.overtimeMode.value,
       fixedOvertimeHourlyRate: settings.fixedOvertimeHourlyRate,
       isMarried: settings.isMarried,
@@ -115,6 +131,7 @@ class PayrollInputs {
     required this.missions,
     this.settings = const AppSettings(),
     this.adjustments = const <MonthlyAdjustment>[],
+    this.monthlyRequiredMinutes = fallbackMonthlyRequiredMinutes,
   });
 
   final JalaliMonth month;
@@ -123,6 +140,7 @@ class PayrollInputs {
   final List<Mission> missions;
   final AppSettings settings;
   final List<MonthlyAdjustment> adjustments;
+  final int monthlyRequiredMinutes;
 
   LawParameters get parameters =>
       lawVersion?.parameters ?? LawParameters.initial();
@@ -153,8 +171,17 @@ class AttendanceMonth {
   factory AttendanceMonth.fromDays(
     List<WorkDay> days, {
     required AppSettings settings,
+    int? dailyRequiredMinutes,
+    int? monthlyRequiredMinutes,
+    JalaliMonth? month,
   }) {
+    final int dailyRequired =
+        dailyRequiredMinutes ?? settings.dailyRequiredMinutes;
+    final int monthlyRequired =
+        monthlyRequiredMinutes ?? settings.monthlyRequiredMinutes;
+    final Set<String> holidays = holidayDateKeys(days);
     final List<int> attendanceWorked = <int>[];
+    final List<int> attendanceDailyWorked = <int>[];
     int manualWorked = 0;
     int manualOvertime = 0;
     int attendanceDays = 0;
@@ -174,10 +201,12 @@ class AttendanceMonth {
       }
       attendanceDays += 1;
       attendanceWorked.add(attendance.workedMinutes);
+      if (month == null || isWorkingDay(day.date, holidays)) {
+        attendanceDailyWorked.add(attendance.workedMinutes);
+      }
       engineDays.add(
         day.copyWith(
-          regularHours:
-              attendance.regularMinutes(settings.dailyRequiredMinutes) / 60,
+          regularHours: attendance.regularMinutes(dailyRequired) / 60,
           overtimeMinutes: 0,
         ),
       );
@@ -187,10 +216,11 @@ class AttendanceMonth {
       engineDays: engineDays,
       breakdown: OvertimeBreakdown.compute(
         attendanceWorkedMinutes: attendanceWorked,
+        dailyBasisWorkedMinutes: attendanceDailyWorked,
         manualWorkedMinutes: manualWorked,
         manualOvertimeMinutes: manualOvertime,
-        dailyRequiredMinutes: settings.dailyRequiredMinutes,
-        monthlyRequiredMinutes: settings.monthlyRequiredMinutes,
+        dailyRequiredMinutes: dailyRequired,
+        monthlyRequiredMinutes: monthlyRequired,
       ),
       attendanceDayCount: attendanceDays,
       manualDayCount: manualDays,

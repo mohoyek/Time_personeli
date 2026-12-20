@@ -1,4 +1,5 @@
 import '../core/format.dart';
+import '../core/leave_balance.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
 import '../models/mission.dart';
@@ -45,6 +46,11 @@ class PayrollService {
     int? monthlyBasisOvertimeMinutes,
     String overtimeBasis = 'daily',
 
+    /// Per-month required hours snapshot fields.
+    int monthlyRequiredMinutes = 0,
+    int workingDaysCount = 0,
+    int dailyRequiredMinutes = 0,
+
     /// Overtime pricing: 'law' (rule-based) or 'fixed_hourly' (fixed rate).
     /// A saved month passes the values stored in its snapshot.
     String overtimeMode = 'law',
@@ -82,7 +88,7 @@ class PayrollService {
       if (onMission) continue;
       if (day.leaveType == LeaveType.paid || day.leaveType == LeaveType.sick) {
         paidLeaveDays += 1;
-      } else if (day.leaveType == LeaveType.unpaid) {
+      } else if (leaveReducesPay(day.leaveType)) {
         unpaidLeaveDays += 1;
       }
     }
@@ -211,13 +217,24 @@ class PayrollService {
         holidayPay +
         missionPayRounded;
 
+    // --- Unpaid leave ----------------------------------------------------
+    // Daily wage source: the rule's monthly base salary divided by its daily
+    // divisor (30 by default). Unpaid leave pay is not earned, so the same
+    // amount is removed from the gross used for insurance and tax bases
+    // (clamped at >= 0). It is displayed once as a deduction line so the
+    // payslip rows still sum to the totals and net = gross - deductions.
+    final int unpaidDeduction = parameters.deductUnpaidLeave
+        ? (unpaidLeaveDays * dailyRate).round()
+        : 0;
+    final int grossAfterUnpaid = grossEarnings - unpaidDeduction;
+
     // --- Insurance -------------------------------------------------------
     // Mission allowance is not insurance-bearing by default.
     final int nonInsurableEarnings = missionPayRounded +
         (parameters.marriageAllowanceInsurable ? 0 : marriagePay) +
         (fixedBenefitsTotal - fixedBenefitsInsurable) +
         (customBenefitsTotal - customBenefitsInsurable);
-    final int rawInsuranceBase = grossEarnings - nonInsurableEarnings;
+    final int rawInsuranceBase = grossAfterUnpaid - nonInsurableEarnings;
     final int insuranceBase = parameters.insuranceCeilingRial > 0 &&
             rawInsuranceBase > parameters.insuranceCeilingRial
         ? parameters.insuranceCeilingRial
@@ -233,7 +250,7 @@ class PayrollService {
             (fixedBenefitsTotal - fixedBenefitsTaxable) +
             (customBenefitsTotal - customBenefitsTaxable);
     final int taxableBeforeExemption =
-        grossEarnings - nonTaxableEarnings - insuranceEmployee;
+        grossAfterUnpaid - nonTaxableEarnings - insuranceEmployee;
     final int taxable = (taxableBeforeExemption -
             parameters.taxExemptionMonthlyRial) <
         0
@@ -241,10 +258,7 @@ class PayrollService {
         : taxableBeforeExemption - parameters.taxExemptionMonthlyRial;
     final int tax = _progressiveTax(taxable, parameters.taxBrackets);
 
-    // --- Unpaid leave and net -------------------------------------------
-    final int unpaidDeduction = parameters.deductUnpaidLeave
-        ? (unpaidLeaveDays * dailyRate).round()
-        : 0;
+    // --- Net -------------------------------------------------------------
     final int totalDeductions =
         insuranceEmployee + tax + unpaidDeduction + customDeductions;
     final int netPay = grossEarnings - totalDeductions;
@@ -264,6 +278,9 @@ class PayrollService {
       monthlyBasisOvertimeMinutes:
           monthlyBasisOvertimeMinutes ?? effectiveOvertimeMinutes,
       overtimeBasis: overtimeBasis,
+      monthlyRequiredMinutes: monthlyRequiredMinutes,
+      workingDaysCount: workingDaysCount,
+      dailyRequiredMinutes: dailyRequiredMinutes,
       overtimeMode: overtimeMode == OvertimeMode.fixedHourly.value
           ? OvertimeMode.fixedHourly.value
           : OvertimeMode.law.value,

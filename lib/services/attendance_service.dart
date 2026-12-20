@@ -5,6 +5,7 @@
 library;
 
 import '../core/format.dart';
+import '../models/work_interval.dart';
 
 /// Work entry mode of the app.
 enum WorkEntryMode { manual, attendance }
@@ -47,19 +48,47 @@ class AttendanceDay {
     required this.clockInMinutes,
     required this.clockOutMinutes,
     required this.breakMinutes,
+    this.intervals = const <WorkInterval>[],
   });
 
-  /// Minutes from midnight (0..1439).
+  /// Builds a floating day from one or more intervals.
+  factory AttendanceDay.fromIntervals(
+    List<WorkInterval> intervals, {
+    required int breakMinutes,
+  }) =>
+      AttendanceDay(
+        clockInMinutes:
+            intervals.isEmpty ? 0 : intervals.first.startMinutes,
+        clockOutMinutes: intervals.isEmpty ? 0 : intervals.last.endMinutes,
+        breakMinutes: breakMinutes,
+        intervals: intervals,
+      );
+
+  /// Minutes from midnight (0..1439) for the legacy single pair.
   final int clockInMinutes;
   final int clockOutMinutes;
   final int breakMinutes;
 
-  /// True when clock-out is before clock-in, which means the shift ran past
-  /// midnight.
-  bool get isOvernight => clockOutMinutes < clockInMinutes;
+  /// Floating-mode intervals. When non-empty they define the day.
+  final List<WorkInterval> intervals;
 
-  /// Clock-out minus clock-in in minutes, plus a full day for a night shift.
+  bool get usesIntervals => intervals.isNotEmpty;
+
+  /// True when any interval runs past midnight (or the legacy pair does).
+  bool get isOvernight => intervals.isNotEmpty
+      ? intervals.any((WorkInterval interval) => interval.isOvernight)
+      : clockOutMinutes < clockInMinutes;
+
+  /// Sum of raw interval durations (or the legacy clock difference), adding
+  /// a full day for an overnight shift.
   int get rawMinutes {
+    if (intervals.isNotEmpty) {
+      int total = 0;
+      for (final WorkInterval interval in intervals) {
+        total += interval.rawMinutes;
+      }
+      return total;
+    }
     final int raw = clockOutMinutes - clockInMinutes;
     return raw < 0 ? raw + 1440 : raw;
   }
@@ -70,7 +99,9 @@ class AttendanceDay {
     return worked < 0 ? 0 : worked;
   }
 
-  bool get hasSameTime => clockInMinutes == clockOutMinutes;
+  bool get hasSameTime => intervals.isNotEmpty
+      ? intervals.any((WorkInterval interval) => interval.hasSameTime)
+      : clockInMinutes == clockOutMinutes;
 
   /// A value that is probably a typo: both times equal, or more than 16 hours
   /// of work. The app warns but still lets the user save.
@@ -158,6 +189,7 @@ class OvertimeBreakdown {
   /// from rows that were typed as hours, so they keep their own overtime.
   factory OvertimeBreakdown.compute({
     required List<int> attendanceWorkedMinutes,
+    List<int>? dailyBasisWorkedMinutes,
     required int manualWorkedMinutes,
     required int manualOvertimeMinutes,
     required int dailyRequiredMinutes,
@@ -171,7 +203,8 @@ class OvertimeBreakdown {
     final int dailyRequired =
         dailyRequiredMinutes <= 0 ? 0 : dailyRequiredMinutes;
     int attendanceDailyOvertime = 0;
-    for (final int worked in attendanceWorkedMinutes) {
+    for (final int worked
+        in dailyBasisWorkedMinutes ?? attendanceWorkedMinutes) {
       final int extra = worked - dailyRequired;
       if (extra > 0) attendanceDailyOvertime += extra;
     }
