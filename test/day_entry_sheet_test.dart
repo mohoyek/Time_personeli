@@ -66,35 +66,37 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
-    await tester.runAsync(() async {
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: <Override>[
-            appDatabaseProvider.overrideWithValue(database),
-            monthMissionsProvider.overrideWith(
-              (Ref ref) async => const <Mission>[],
-            ),
-          ],
-          child: MaterialApp(
-            theme: buildAppTheme(Brightness.light),
-            home: Directionality(
-              textDirection: TextDirection.rtl,
-              child: Scaffold(
-                body: DayEntrySheet(date: DateTime(2025, 12, 6)),
-              ),
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: <Override>[
+          appDatabaseProvider.overrideWithValue(database),
+          monthMissionsProvider.overrideWith(
+            (Ref ref) async => const <Mission>[],
+          ),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(Brightness.light),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: DayEntrySheet(date: DateTime(2025, 12, 6)),
             ),
           ),
         ),
+      ),
+    );
+    for (int i = 0; i < 60; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 25)),
       );
-      for (int i = 0; i < 80; i++) {
-        await Future<void>.delayed(const Duration(milliseconds: 25));
-        await tester.pump();
-        if (find.text(waitFor).evaluate().isNotEmpty) break;
-      }
-      // Let any remaining provider loads finish before teardown closes the DB.
-      await Future<void>.delayed(const Duration(milliseconds: 60));
       await tester.pump();
-    });
+      if (find.text(waitFor).evaluate().isNotEmpty) break;
+    }
+    await tester.pump();
+  }
+
+  Future<void> unmountSheet(WidgetTester tester) async {
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pump();
   }
 
@@ -116,6 +118,7 @@ void main() {
     expect(oldNightField(), findsNothing);
     // Shift selector is shown in floating mode when shift work is enabled.
     expect(find.text('نوبت‌کاری'), findsOneWidget);
+    await unmountSheet(tester);
   });
 
   testWidgets('manual mode shows hours, overtime and shift selector',
@@ -127,6 +130,7 @@ void main() {
     expect(find.text('اضافه‌کاری (دقیقه)'), findsOneWidget);
     expect(find.text('نوبت‌کاری'), findsOneWidget);
     expect(oldNightField(), findsNothing);
+    await unmountSheet(tester);
   });
 
   testWidgets('shift selector is hidden when shift work is disabled',
@@ -138,5 +142,6 @@ void main() {
     expect(find.text('اضافه‌کاری (دقیقه)'), findsOneWidget);
     expect(find.text('نوبت‌کاری'), findsNothing);
     expect(oldNightField(), findsNothing);
+    await unmountSheet(tester);
   });
 }
