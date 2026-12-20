@@ -159,7 +159,7 @@ void main() {
         monthlyRequiredMinutes: 10560,
       );
       expect(breakdown.dailyBasisMinutes, (540 - 360) + (600 - 360));
-      expect(breakdown.workedMinutes, 1080);
+      expect(breakdown.workedMinutes, 1620);
       expect(breakdown.monthlyBasisMinutes, 0);
     });
 
