@@ -11,6 +11,7 @@ import '../models/monthly_adjustment.dart';
 import '../models/monthly_calc.dart';
 import '../models/payroll_result.dart';
 import '../models/work_day.dart';
+import '../models/work_interval.dart';
 import 'app_database.dart';
 
 /// All database reads and writes live here. Screens never build SQL.
@@ -210,7 +211,23 @@ class Repository {
       whereArgs: <Object?>[dateKey(from), dateKey(to)],
       orderBy: 'date ASC',
     );
-    return rows.map(WorkDay.fromDbMap).toList(growable: false);
+    final List<WorkDay> days =
+        rows.map(WorkDay.fromDbMap).toList(growable: false);
+    if (days.isEmpty) return days;
+    final List<WorkInterval> intervals = await intervalsBetween(from, to);
+    final Map<String, List<WorkInterval>> byDate =
+        <String, List<WorkInterval>>{};
+    for (final WorkInterval interval in intervals) {
+      byDate
+          .putIfAbsent(dateKey(interval.workDate), () => <WorkInterval>[])
+          .add(interval);
+    }
+    return days
+        .map((WorkDay day) => day.copyWith(
+              intervals:
+                  byDate[dateKey(day.date)] ?? const <WorkInterval>[],
+            ))
+        .toList(growable: false);
   }
 
   Future<WorkDay?> workDayOn(DateTime date) async {
@@ -221,7 +238,100 @@ class Repository {
       limit: 1,
     );
     if (rows.isEmpty) return null;
-    return WorkDay.fromDbMap(rows.first);
+    final List<WorkInterval> intervals = await intervalsOn(date);
+    return WorkDay.fromDbMap(rows.first).copyWith(intervals: intervals);
+  }
+
+  // ---------------------------------------------------------------------
+  // Floating work intervals
+  // ---------------------------------------------------------------------
+
+  Future<List<WorkInterval>> intervalsOn(DateTime date) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'work_intervals',
+      where: 'work_date = ?',
+      whereArgs: <Object?>[dateKey(date)],
+      orderBy: 'id ASC',
+    );
+    return rows.map(WorkInterval.fromDbMap).toList(growable: false);
+  }
+
+  Future<List<WorkInterval>> intervalsBetween(DateTime from, DateTime to) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'work_intervals',
+      where: 'work_date >= ? AND work_date <= ?',
+      whereArgs: <Object?>[dateKey(from), dateKey(to)],
+      orderBy: 'work_date ASC, id ASC',
+    );
+    return rows.map(WorkInterval.fromDbMap).toList(growable: false);
+  }
+
+  /// Replaces all intervals of one day.
+  Future<void> saveWorkIntervals(
+    DateTime date,
+    List<WorkInterval> intervals,
+  ) async {
+    await db.transaction((Transaction txn) async {
+      await txn.delete(
+        'work_intervals',
+        where: 'work_date = ?',
+        whereArgs: <Object?>[dateKey(date)],
+      );
+      for (final WorkInterval interval in intervals) {
+        await txn.insert('work_intervals', <String, Object?>{
+          'work_date': dateKey(date),
+          'start_minutes': interval.startMinutes,
+          'end_minutes': interval.endMinutes,
+          'created_at': interval.createdAt.toIso8601String(),
+        });
+      }
+    });
+  }
+
+  /// Saves one work day and replaces its intervals in one transaction.
+  Future<void> saveWorkDayWithIntervals(
+    WorkDay day,
+    List<WorkInterval> intervals,
+  ) async {
+    final Map<String, Object?> values = day.copyWith(id: null).toDbMap()
+      ..remove('id');
+    final String key = dateKey(day.date);
+    await db.transaction((Transaction txn) async {
+      final List<Map<String, Object?>> existing = await txn.query(
+        'work_days',
+        columns: <String>['id'],
+        where: 'date = ?',
+        whereArgs: <Object?>[key],
+        limit: 1,
+      );
+      if (existing.isNotEmpty && existing.first['id'] != null) {
+        await txn.update(
+          'work_days',
+          values,
+          where: 'id = ?',
+          whereArgs: <Object?>[existing.first['id']],
+        );
+      } else {
+        await txn.insert(
+          'work_days',
+          values,
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      await txn.delete(
+        'work_intervals',
+        where: 'work_date = ?',
+        whereArgs: <Object?>[key],
+      );
+      for (final WorkInterval interval in intervals) {
+        await txn.insert('work_intervals', <String, Object?>{
+          'work_date': key,
+          'start_minutes': interval.startMinutes,
+          'end_minutes': interval.endMinutes,
+          'created_at': interval.createdAt.toIso8601String(),
+        });
+      }
+    });
   }
 
   /// Inserts or replaces the row for one day (date is unique).
@@ -246,11 +356,19 @@ class Repository {
   }
 
   Future<void> deleteWorkDay(DateTime date) async {
-    await db.delete(
-      'work_days',
-      where: 'date = ?',
-      whereArgs: <Object?>[dateKey(date)],
-    );
+    final String key = dateKey(date);
+    await db.transaction((Transaction txn) async {
+      await txn.delete(
+        'work_intervals',
+        where: 'work_date = ?',
+        whereArgs: <Object?>[key],
+      );
+      await txn.delete(
+        'work_days',
+        where: 'date = ?',
+        whereArgs: <Object?>[key],
+      );
+    });
   }
 
   // ---------------------------------------------------------------------

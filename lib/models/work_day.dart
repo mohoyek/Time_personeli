@@ -1,6 +1,7 @@
 import '../core/format.dart';
 import '../core/labels.dart';
 import '../services/attendance_service.dart';
+import 'work_interval.dart';
 
 enum LeaveType { paid, sick, unpaid }
 
@@ -23,6 +24,7 @@ class WorkDay {
     this.clockInMinutes,
     this.clockOutMinutes,
     this.breakMinutes,
+    this.intervals = const <WorkInterval>[],
     required this.updatedAt,
   });
 
@@ -43,11 +45,20 @@ class WorkDay {
   /// Per-day break in minutes. Null means "use the default from settings".
   final int? breakMinutes;
 
+  /// Floating-mode intervals of this day. Empty for a manual row. The list
+  /// is loaded from `work_intervals` and is not stored on the work_days row.
+  final List<WorkInterval> intervals;
+
   final DateTime updatedAt;
 
-  /// A row with both clock values is an attendance row, whatever the current
-  /// entry mode is. This keeps a hybrid month readable.
-  bool get isAttendance => clockInMinutes != null && clockOutMinutes != null;
+  /// True when this row has floating intervals (or legacy clock values).
+  bool get hasIntervals => intervals.isNotEmpty;
+
+  /// A row with intervals (or both legacy clock values) is a floating row,
+  /// whatever the current entry mode is. This keeps a hybrid month readable.
+  bool get isAttendance =>
+      intervals.isNotEmpty ||
+      (clockInMinutes != null && clockOutMinutes != null);
 
   /// Worked minutes for a table or a calendar cell: an attendance row uses its
   /// clock times, a manual row uses its hours plus minutes.
@@ -58,15 +69,23 @@ class WorkDay {
     return (regularHours * 60).round() + overtimeMinutes;
   }
 
-  /// Attendance numbers of this row, or null for a manual row.
+  /// Attendance numbers of this row, or null for a manual row. Intervals win
+  /// over legacy clock columns.
   AttendanceDay? attendance({required int fallbackBreakMinutes}) {
+    final int effectiveBreak = breakMinutes ?? fallbackBreakMinutes;
+    if (intervals.isNotEmpty) {
+      return AttendanceDay.fromIntervals(
+        intervals,
+        breakMinutes: effectiveBreak,
+      );
+    }
     final int? start = clockInMinutes;
     final int? end = clockOutMinutes;
     if (start == null || end == null) return null;
     return AttendanceDay(
       clockInMinutes: start,
       clockOutMinutes: end,
-      breakMinutes: breakMinutes ?? fallbackBreakMinutes,
+      breakMinutes: effectiveBreak,
     );
   }
 
@@ -83,6 +102,7 @@ class WorkDay {
       missionId == null &&
       clockInMinutes == null &&
       clockOutMinutes == null &&
+      intervals.isEmpty &&
       note.isEmpty;
 
   double get totalHours => regularHours + overtimeHours;
@@ -100,6 +120,7 @@ class WorkDay {
     int? clockInMinutes,
     int? clockOutMinutes,
     int? breakMinutes,
+    List<WorkInterval>? intervals,
     DateTime? updatedAt,
     bool clearLeaveType = false,
     bool clearMission = false,
@@ -122,6 +143,7 @@ class WorkDay {
             ? null
             : (clockOutMinutes ?? this.clockOutMinutes),
         breakMinutes: clearBreak ? null : (breakMinutes ?? this.breakMinutes),
+        intervals: intervals ?? this.intervals,
         updatedAt: updatedAt ?? this.updatedAt,
       );
 

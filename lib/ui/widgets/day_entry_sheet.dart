@@ -4,9 +4,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
 import '../../core/labels.dart';
+import '../../core/work_intervals.dart';
 import '../../models/app_settings.dart';
 import '../../models/mission.dart';
 import '../../models/work_day.dart';
+import '../../models/work_interval.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
@@ -34,6 +36,13 @@ class DayEntrySheet extends ConsumerStatefulWidget {
   ConsumerState<DayEntrySheet> createState() => _DayEntrySheetState();
 }
 
+class _IntervalRow {
+  _IntervalRow({this.start, this.end});
+
+  int? start;
+  int? end;
+}
+
 class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   final TextEditingController _regular = TextEditingController();
   final TextEditingController _overtime = TextEditingController();
@@ -41,8 +50,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
   final TextEditingController _note = TextEditingController();
   final TextEditingController _break = TextEditingController();
 
-  int? _clockIn;
-  int? _clockOut;
+  final List<_IntervalRow> _intervals = <_IntervalRow>[];
 
   bool _holiday = false;
   LeaveType? _leave;
@@ -74,6 +82,7 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     setState(() {
       _loading = false;
       _hadEntry = day != null;
+      _intervals.clear();
       if (day != null) {
         _regular.text = _hoursText(day.regularHours);
         _overtime.text = _minutesText(day.overtimeMinutes);
@@ -82,8 +91,28 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
         _holiday = day.isHoliday;
         _leave = day.leaveType;
         _missionId = day.missionId;
-        _clockIn = day.clockInMinutes;
-        _clockOut = day.clockOutMinutes;
+        List<WorkInterval> loaded = day.intervals;
+        // A pre-migration row without intervals still opens as one interval.
+        if (loaded.isEmpty &&
+            day.clockInMinutes != null &&
+            day.clockOutMinutes != null) {
+          loaded = <WorkInterval>[
+            WorkInterval(
+              workDate: widget.date,
+              startMinutes: day.clockInMinutes!,
+              endMinutes: day.clockOutMinutes!,
+              createdAt: day.updatedAt,
+            ),
+          ];
+        }
+        for (final WorkInterval interval in loaded) {
+          _intervals.add(
+            _IntervalRow(
+              start: interval.startMinutes,
+              end: interval.endMinutes,
+            ),
+          );
+        }
         _break.text =
             day.breakMinutes == null ? '' : formatNumber(day.breakMinutes!);
       }
@@ -95,9 +124,14 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
 
   String _minutesText(int value) => value == 0 ? '' : formatNumber(value);
 
-  Future<void> _persist(WorkDay day) async {
+  Future<void> _persist(
+    WorkDay day,
+    List<WorkInterval> intervals,
+  ) async {
     setState(() => _saving = true);
-    await ref.read(repositoryProvider).upsertWorkDay(day);
+    await ref
+        .read(repositoryProvider)
+        .saveWorkDayWithIntervals(day, intervals);
     if (!mounted) return;
     refreshMonthData(ref);
     final ScaffoldMessengerState messenger = ScaffoldMessenger.of(context);
@@ -110,65 +144,109 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     );
   }
 
-  /// Opens a time picker and stores the result as minutes from midnight.
-  Future<void> _pickTime({required bool isStart}) async {
+  /// Opens a time picker for one interval endpoint and stores minutes from
+  /// midnight.
+  Future<void> _pickIntervalTime(
+    int index, {
+    required bool isStart,
+  }) async {
     final DateTime now = DateTime.now();
-    final int current = (isStart ? _clockIn : _clockOut) ??
+    final int current = (isStart ? _intervals[index].start : _intervals[index].end) ??
         (now.hour * 60 + now.minute);
     final TimeOfDay? picked = await showTimePicker(
       context: context,
       initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
-      helpText: isStart ? 'ساعت ورود' : 'ساعت خروج',
+      helpText: isStart ? 'ساعت شروع بازه' : 'ساعت پایان بازه',
     );
-    if (picked == null) return;
+    if (picked == null || !mounted) return;
     setState(() {
       final int value = picked.hour * 60 + picked.minute;
       if (isStart) {
-        _clockIn = value;
+        _intervals[index].start = value;
       } else {
-        _clockOut = value;
+        _intervals[index].end = value;
       }
     });
   }
 
-  void _setNow({required bool isStart}) {
+  void _setIntervalNow(int index, {required bool isStart}) {
     final DateTime now = DateTime.now();
     final int value = now.hour * 60 + now.minute;
     setState(() {
       if (isStart) {
-        _clockIn = value;
+        _intervals[index].start = value;
       } else {
-        _clockOut = value;
+        _intervals[index].end = value;
       }
     });
   }
 
+  void _addInterval() {
+    setState(() => _intervals.add(_IntervalRow()));
+  }
+
+  void _removeInterval(int index) {
+    setState(() => _intervals.removeAt(index));
+  }
+
+  List<IntervalDraft> _drafts() => <IntervalDraft>[
+        for (final _IntervalRow row in _intervals)
+          IntervalDraft(
+            startMinutes: row.start,
+            endMinutes: row.end,
+          ),
+      ];
+
   Future<void> _saveForm() async {
+    if (_saving || _loading) return;
     final AppSettings settings = ref.read(settingsProvider);
-    final bool hasClock = _clockIn != null && _clockOut != null;
-    final bool attendanceRow = settings.usesAttendance && hasClock;
+    final bool attendanceMode = settings.usesAttendance;
+    final bool hasRows = _intervals.isNotEmpty;
+    final List<IntervalDraft> drafts = _drafts();
+    if (hasRows) {
+      final String? error = validateIntervalDrafts(drafts);
+      if (error != null) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(error)),
+        );
+        return;
+      }
+    }
+    final bool floatingRow = hasRows;
+    final DateTime now = DateTime.now();
+    final List<WorkInterval> intervals = floatingRow
+        ? <WorkInterval>[
+            for (final IntervalDraft draft in drafts)
+              WorkInterval(
+                workDate: widget.date,
+                startMinutes: draft.startMinutes!,
+                endMinutes: draft.endMinutes!,
+                createdAt: now,
+              ),
+          ]
+        : <WorkInterval>[];
     final WorkDay day = WorkDay(
       date: widget.date,
-      regularHours:
-          attendanceRow ? 0 : parseDecimal(_regular.text),
-      overtimeMinutes: attendanceRow ? 0 : parseInteger(_overtime.text),
+      regularHours: floatingRow ? 0 : parseDecimal(_regular.text),
+      overtimeMinutes: floatingRow ? 0 : parseInteger(_overtime.text),
       nightHours: parseDecimal(_night.text),
       isHoliday: _holiday,
       leaveType: _leave,
       missionId: _missionId,
       note: _note.text.trim(),
-      clockInMinutes: attendanceRow ? _clockIn : null,
-      clockOutMinutes: attendanceRow ? _clockOut : null,
-      breakMinutes: attendanceRow && _break.text.trim().isNotEmpty
+      breakMinutes: (floatingRow || attendanceMode) &&
+              _break.text.trim().isNotEmpty
           ? parseInteger(_break.text)
           : null,
-      updatedAt: DateTime.now(),
+      intervals: intervals,
+      updatedAt: now,
     );
     if (day.isEmptyEntry) {
       await _delete(confirm: false);
       return;
     }
-    await _persist(day);
+    await _persist(day, intervals);
   }
 
   Future<void> _delete({bool confirm = true}) async {
@@ -205,18 +283,18 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
         ref.watch(monthMissionsProvider).asData?.value ?? <Mission>[];
     final AppSettings settings = ref.watch(settingsProvider);
     final bool attendanceMode = settings.usesAttendance;
-    final bool hasClock = _clockIn != null && _clockOut != null;
+    final bool hasIntervalRows = _intervals.isNotEmpty;
+    final bool showIntervalBlock = attendanceMode || hasIntervalRows;
+    final bool showHours = !hasIntervalRows;
     final int effectiveBreak = _break.text.trim().isEmpty
         ? settings.defaultBreakMinutes
         : parseInteger(_break.text);
-    final AttendanceDay? attendance = hasClock
-        ? AttendanceDay(
-            clockInMinutes: _clockIn!,
-            clockOutMinutes: _clockOut!,
-            breakMinutes: effectiveBreak,
-          )
-        : null;
-    final bool showHours = !attendanceMode || !hasClock;
+    final List<IntervalDraft> drafts = _drafts();
+    final String? intervalError =
+        hasIntervalRows ? validateIntervalDrafts(drafts) : null;
+    final int previewMinutes =
+        totalDraftWorkedMinutes(drafts, breakMinutes: effectiveBreak);
+    final bool overnight = hasOvernightDraft(drafts);
 
     return Padding(
       padding: EdgeInsets.only(
@@ -266,8 +344,16 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  if (attendanceMode) ...<Widget>[
-                    _attendanceBlock(palette, settings, attendance),
+                  if (showIntervalBlock) ...<Widget>[
+                    _intervalBlock(
+                      palette,
+                      settings,
+                      attendanceMode,
+                      drafts,
+                      intervalError,
+                      previewMinutes,
+                      overnight,
+                    ),
                     const SizedBox(height: 14),
                   ],
                   if (showHours) ...<Widget>[
@@ -376,35 +462,121 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     );
   }
 
-  /// Clock-in / clock-out block, shown in attendance mode.
-  Widget _attendanceBlock(
+  /// Floating-mode interval editor (Section 3).
+  Widget _intervalBlock(
     AppPalette palette,
     AppSettings settings,
-    AttendanceDay? attendance,
+    bool attendanceMode,
+    List<IntervalDraft> drafts,
+    String? error,
+    int previewMinutes,
+    bool overnight,
   ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Row(
-          children: <Widget>[
-            Expanded(
-              child: _timeField(
-                label: 'ورود',
-                minutes: _clockIn,
-                onTap: () => _pickTime(isStart: true),
-                onNow: () => _setNow(isStart: true),
+        const Text(
+          'بازه‌های کارکرد',
+          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+        ),
+        const SizedBox(height: 6),
+        if (_intervals.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              attendanceMode
+                  ? 'برای ثبت شناور، بازه اضافه کنید. بدون بازه، روز به‌صورت دستی ذخیره می‌شود.'
+                  : 'برای این روز بازه‌ای ثبت نشده است.',
+              style: TextStyle(fontSize: 10.5, color: palette.textMuted),
+            ),
+          ),
+        for (int index = 0; index < _intervals.length; index++)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: palette.surfaceAlt,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  Row(
+                    children: <Widget>[
+                      Expanded(
+                        child: _timeField(
+                          label: 'شروع',
+                          minutes: _intervals[index].start,
+                          onTap: () =>
+                              _pickIntervalTime(index, isStart: true),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _timeField(
+                          label: 'پایان',
+                          minutes: _intervals[index].end,
+                          onTap: () =>
+                              _pickIntervalTime(index, isStart: false),
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: 'حذف بازه',
+                        onPressed:
+                            _saving ? null : () => _removeInterval(index),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: palette.danger,
+                        ),
+                      ),
+                    ],
+                  ),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: <Widget>[
+                      TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => _setIntervalNow(index, isStart: true),
+                        child: const Text(
+                          'اکنون شروع',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => _setIntervalNow(index, isStart: false),
+                        child: const Text(
+                          'اکنون پایان',
+                          style: TextStyle(fontSize: 11),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (drafts[index].isOvernight)
+                    Align(
+                      alignment: Alignment.centerRight,
+                      child: Text(
+                        'شیفت شب',
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: palette.info,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: _timeField(
-                label: 'خروج',
-                minutes: _clockOut,
-                onTap: () => _pickTime(isStart: false),
-                onNow: () => _setNow(isStart: false),
-              ),
-            ),
-          ],
+          ),
+        OutlinedButton.icon(
+          onPressed: _saving ? null : _addInterval,
+          icon: const Icon(Icons.add, size: 18),
+          label: const Text('افزودن بازه'),
         ),
         const SizedBox(height: 10),
         TextField(
@@ -416,26 +588,31 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
             hintText: formatNumber(settings.defaultBreakMinutes),
           ),
         ),
-        if (attendance != null) ...<Widget>[
+        if (_intervals.isNotEmpty) ...<Widget>[
           const SizedBox(height: 8),
           Text(
-            'کارکرد: ${formatMinutes(attendance.workedMinutes)}'
-            '${attendance.isOvernight ? ' • شیفت شب' : ''}',
+            'کارکرد: ${formatMinutes(previewMinutes)}'
+            '${overnight ? ' • شیفت شب' : ''}',
             style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w700,
               color: palette.primary,
             ),
           ),
-          if (attendance.looksWrong) ...<Widget>[
-            const SizedBox(height: 4),
-            Text(
-              attendance.hasSameTime
-                  ? 'ساعت ورود و خروج یکسان است؛ کارکرد صفر می‌شود.'
-                  : 'کارکرد بیش از ۱۶ ساعت است؛ احتمال اشتباه وجود دارد.',
-              style: TextStyle(fontSize: 11, color: palette.noticeText),
-            ),
-          ],
+        ],
+        if (error != null) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            error,
+            style: TextStyle(fontSize: 11, color: palette.danger),
+          ),
+        ],
+        if (_intervals.isNotEmpty && previewMinutes > 16 * 60) ...<Widget>[
+          const SizedBox(height: 4),
+          Text(
+            'کارکرد بیش از ۱۶ ساعت است؛ احتمال اشتباه وجود دارد.',
+            style: TextStyle(fontSize: 11, color: palette.noticeText),
+          ),
         ],
       ],
     );
@@ -445,19 +622,12 @@ class _DayEntrySheetState extends ConsumerState<DayEntrySheet> {
     required String label,
     required int? minutes,
     required VoidCallback onTap,
-    required VoidCallback onNow,
   }) {
     return InkWell(
       borderRadius: BorderRadius.circular(10),
       onTap: onTap,
       child: InputDecorator(
-        decoration: InputDecoration(
-          labelText: label,
-          suffixIcon: TextButton(
-            onPressed: onNow,
-            child: const Text('اکنون', style: TextStyle(fontSize: 11)),
-          ),
-        ),
+        decoration: InputDecoration(labelText: label),
         child: Text(
           minutes == null ? '‑' : formatClockMinutes(minutes),
           style: const TextStyle(fontSize: 14),

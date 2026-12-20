@@ -125,6 +125,17 @@ class AppDatabase {
         value TEXT NOT NULL
       )
     ''');
+    await db.execute('''
+      CREATE TABLE work_intervals (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        work_date TEXT NOT NULL,
+        start_minutes INTEGER NOT NULL,
+        end_minutes INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await db.execute(
+        'CREATE INDEX idx_work_intervals_date ON work_intervals(work_date)');
     await db.execute('CREATE INDEX idx_work_days_date ON work_days(date)');
     await db.execute('''
       CREATE TABLE monthly_adjustments (
@@ -285,6 +296,43 @@ class AppDatabase {
           conflictAlgorithm: ConflictAlgorithm.ignore,
         );
       }
+    }
+
+    if (oldVersion < 7) {
+      // Schema 7 adds floating work intervals. Existing clock-in/out rows are
+      // copied once; the old clock columns stay in `work_days` untouched.
+      // Running this step again inserts nothing because of NOT EXISTS.
+      await db.execute('''
+        CREATE TABLE IF NOT EXISTS work_intervals (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          work_date TEXT NOT NULL,
+          start_minutes INTEGER NOT NULL,
+          end_minutes INTEGER NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await db.execute(
+        'CREATE INDEX IF NOT EXISTS idx_work_intervals_date '
+        'ON work_intervals(work_date)',
+      );
+      await db.execute('''
+        INSERT INTO work_intervals (
+          work_date, start_minutes, end_minutes, created_at
+        )
+        SELECT
+          w.date, w.clock_in_minutes, w.clock_out_minutes, w.updated_at
+        FROM work_days w
+        WHERE w.clock_in_minutes IS NOT NULL
+          AND w.clock_out_minutes IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1 FROM work_intervals i WHERE i.work_date = w.date
+          )
+      ''');
+      await db.insert(
+        'settings',
+        <String, Object?>{'key': 'annual_leave_days', 'value': '26'},
+        conflictAlgorithm: ConflictAlgorithm.ignore,
+      );
     }
   }
 
