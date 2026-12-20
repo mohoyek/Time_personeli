@@ -10,7 +10,6 @@ import '../../models/mission.dart';
 import '../../models/work_day.dart';
 import '../../models/work_interval.dart';
 import '../../providers/app_providers.dart';
-import '../../services/attendance_service.dart';
 import '../theme.dart';
 import 'number_input_formatter.dart';
 
