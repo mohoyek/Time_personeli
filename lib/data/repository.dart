@@ -1,6 +1,7 @@
 import 'package:sqflite/sqflite.dart';
 
 import '../core/format.dart';
+import '../core/payroll_requirements.dart';
 import '../models/app_settings.dart';
 import '../models/jalali_month.dart';
 import '../models/law_parameters.dart';
@@ -46,6 +47,50 @@ class Repository {
         );
       }
     });
+  }
+
+  /// Saves one key/value row in the existing `settings` table.
+  Future<void> saveSetting(String key, String value) async {
+    await db.insert(
+      'settings',
+      <String, Object?>{'key': key, 'value': value},
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  Future<String?> readSetting(String key) async {
+    final List<Map<String, Object?>> rows = await db.query(
+      'settings',
+      columns: <String>['value'],
+      where: 'key = ?',
+      whereArgs: <Object?>[key],
+      limit: 1,
+    );
+    if (rows.isEmpty) return null;
+    return rows.first['value'] as String?;
+  }
+
+  /// Saves the required minutes of one Jalali month in the settings table.
+  Future<void> saveMonthlyRequiredMinutes(JalaliMonth month, int minutes) =>
+      saveSetting(monthlyRequiredSettingKey(month), minutes.toString());
+
+  /// Saved required minutes of [month], or null when the month has none.
+  Future<int?> readMonthlyRequiredMinutes(JalaliMonth month) async {
+    final String? raw = await readSetting(monthlyRequiredSettingKey(month));
+    final int? parsed = int.tryParse(raw ?? '');
+    if (parsed == null || parsed <= 0) return null;
+    return parsed;
+  }
+
+  /// Effective required minutes of [month] for display and calculation:
+  /// its own saved value, else the previous month's saved value, else 176
+  /// hours (10560 minutes).
+  Future<int> monthlyRequiredMinutesFor(JalaliMonth month) async {
+    final int? own = await readMonthlyRequiredMinutes(month);
+    if (own != null) return own;
+    final int? previous = await readMonthlyRequiredMinutes(month.previous);
+    if (previous != null) return previous;
+    return fallbackMonthlyRequiredMinutes;
   }
 
   // ---------------------------------------------------------------------

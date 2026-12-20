@@ -45,6 +45,11 @@ class PayrollService {
     int? monthlyBasisOvertimeMinutes,
     String overtimeBasis = 'daily',
 
+    /// Per-month required hours snapshot fields.
+    int monthlyRequiredMinutes = 0,
+    int workingDaysCount = 0,
+    int dailyRequiredMinutes = 0,
+
     /// Overtime pricing: 'law' (rule-based) or 'fixed_hourly' (fixed rate).
     /// A saved month passes the values stored in its snapshot.
     String overtimeMode = 'law',
@@ -264,6 +269,9 @@ class PayrollService {
       monthlyBasisOvertimeMinutes:
           monthlyBasisOvertimeMinutes ?? effectiveOvertimeMinutes,
       overtimeBasis: overtimeBasis,
+      monthlyRequiredMinutes: monthlyRequiredMinutes,
+      workingDaysCount: workingDaysCount,
+      dailyRequiredMinutes: dailyRequiredMinutes,
       overtimeMode: overtimeMode == OvertimeMode.fixedHourly.value
           ? OvertimeMode.fixedHourly.value
           : OvertimeMode.law.value,

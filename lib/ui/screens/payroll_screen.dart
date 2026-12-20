@@ -1,16 +1,22 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/format.dart';
+import '../../core/payroll_requirements.dart';
 import '../../models/jalali_month.dart';
 import '../../models/monthly_adjustment.dart';
 import '../../models/monthly_calc.dart';
 import '../../models/payroll_result.dart';
+import '../../models/work_day.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
 import '../theme.dart';
 import '../widgets/adjustment_sheet.dart';
 import '../widgets/month_selector.dart';
+import '../widgets/number_input_formatter.dart';
 import '../widgets/page_body.dart';
 
 /// Monthly payroll calculation with an explicit, saved snapshot.
@@ -20,6 +26,8 @@ class PayrollScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final JalaliMonth month = ref.watch(selectedMonthProvider);
+    final List<WorkDay> workDays =
+        ref.watch(workDaysProvider).asData?.value ?? <WorkDay>[];
     final MonthlyCalc? saved = ref.watch(monthCalcProvider).asData?.value;
     final PayrollResult? live = ref.watch(liveResultProvider).asData?.value;
     final PayrollResult? result = saved?.result ?? live;
@@ -32,6 +40,8 @@ class PayrollScreen extends ConsumerWidget {
       child: ListView(
         children: <Widget>[
           const MonthSelector(),
+          const SizedBox(height: 12),
+          _MonthlyRequirementCard(month: month, workDays: workDays),
           const SizedBox(height: 12),
           if (result == null)
             const Padding(
@@ -631,6 +641,194 @@ class PayrollScreen extends ConsumerWidget {
             style: const TextStyle(fontSize: 11.5),
           ),
         ],
+      ),
+    );
+  }
+}
+
+
+/// Per-month required hours entered by the user (Section 2).
+///
+/// Stored in the settings key/value table under
+/// `monthly_required_minutes_<YYYY-MM>`. Shows the derived working days and
+/// daily required minutes; editing saves the key and refreshes the live
+/// preview. Saved month snapshots are not rewritten.
+class _MonthlyRequirementCard extends ConsumerStatefulWidget {
+  const _MonthlyRequirementCard({
+    required this.month,
+    required this.workDays,
+  });
+
+  final JalaliMonth month;
+  final List<WorkDay> workDays;
+
+  @override
+  ConsumerState<_MonthlyRequirementCard> createState() =>
+      _MonthlyRequirementCardState();
+}
+
+class _MonthlyRequirementCardState
+    extends ConsumerState<_MonthlyRequirementCard> {
+  final TextEditingController _controller = TextEditingController();
+  Timer? _debounce;
+  int _savedMinutes = fallbackMonthlyRequiredMinutes;
+  bool _loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant _MonthlyRequirementCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.month != widget.month) {
+      _debounce?.cancel();
+      _load();
+    }
+  }
+
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    final JalaliMonth month = widget.month;
+    final int minutes =
+        await ref.read(repositoryProvider).monthlyRequiredMinutesFor(month);
+    if (!mounted || widget.month != month) return;
+    setState(() {
+      _savedMinutes = minutes;
+      _controller.text = formatNumber(minutes / 60, decimals: 2);
+      _loading = false;
+    });
+  }
+
+  num? get _parsedHours => parseNumber(_controller.text);
+
+  int get _currentMinutes {
+    final num? hours = _parsedHours;
+    if (hours == null || hours <= 0) return _savedMinutes;
+    return (hours * 60).round();
+  }
+
+  String? get _error {
+    final num? hours = _parsedHours;
+    if (hours != null && hours <= 0) {
+      return 'موظفی این ماه باید بیشتر از صفر باشد.';
+    }
+    return monthlyRequiredHoursError(_controller.text);
+  }
+
+  void _onChanged(String _) {
+    setState(() {});
+    if (_error != null) return;
+    _debounce?.cancel();
+    _debounce = Timer(
+      const Duration(milliseconds: 400),
+      () => _persist(_currentMinutes),
+    );
+  }
+
+  void _saveNow() {
+    _debounce?.cancel();
+    if (_error != null) return;
+    final int minutes = _currentMinutes;
+    if (minutes > 0) _persist(minutes);
+  }
+
+  Future<void> _persist(int minutes) async {
+    if (!mounted || minutes <= 0) return;
+    final JalaliMonth month = widget.month;
+    await ref
+        .read(repositoryProvider)
+        .saveMonthlyRequiredMinutes(month, minutes);
+    if (!mounted || widget.month != month) return;
+    setState(() => _savedMinutes = minutes);
+    ref.invalidate(liveResultProvider);
+    ref.invalidate(monthTotalsProvider);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppPalette palette = context.palette;
+    if (_loading) {
+      return const Card(
+        child: Padding(
+          padding: EdgeInsets.all(14),
+          child: LinearProgressIndicator(minHeight: 2),
+        ),
+      );
+    }
+    final String? error = _error;
+    final int minutes = _currentMinutes;
+    final MonthRequirement requirement = deriveMonthRequirement(
+      month: widget.month,
+      workDays: widget.workDays,
+      monthlyRequiredMinutes: minutes,
+    );
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            TextField(
+              controller: _controller,
+              keyboardType:
+                  const TextInputType.numberWithOptions(decimal: true),
+              inputFormatters: const <TextInputFormatter>[
+                ThousandsInputFormatter(decimals: 2),
+              ],
+              onChanged: _onChanged,
+              onEditingComplete: _saveNow,
+              onSubmitted: (_) => _saveNow(),
+              decoration: InputDecoration(
+                labelText: 'موظفی این ماه (ساعت)',
+                hintText: '۱۷۶',
+                suffixText: 'ساعت',
+                helperText: error ?? 'معادل ${formatMinutesCompact(minutes)}',
+                errorText: error,
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'روزهای کاری محاسبه‌شده: '
+              '${toPersianDigits(requirement.workingDaysCount)} روز',
+              style: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 4),
+            Text(
+              'موظفی روزانه: ${formatMinutesCompact(requirement.dailyRequiredMinutes)}',
+              style: TextStyle(fontSize: 12, color: palette.textSecondary),
+            ),
+            if (requirement.usedFallback) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                'روز کاری برای این ماه پیدا نشد؛ موظفی روزانه با ۳۰ روز '
+                'محاسبه شد.',
+                style: TextStyle(fontSize: 11, color: palette.noticeText),
+              ),
+            ],
+            const SizedBox(height: 6),
+            Text(
+              'این مقدار برای محاسبه همین ماه ذخیره می‌شود. برای اعمال در '
+              'ماه ذخیره‌شده، دوباره محاسبه و ذخیره کنید.',
+              style: TextStyle(
+                fontSize: 10.5,
+                height: 1.7,
+                color: palette.textMuted,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

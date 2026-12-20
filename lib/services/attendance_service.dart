@@ -158,6 +158,7 @@ class OvertimeBreakdown {
   /// from rows that were typed as hours, so they keep their own overtime.
   factory OvertimeBreakdown.compute({
     required List<int> attendanceWorkedMinutes,
+    List<int>? dailyBasisWorkedMinutes,
     required int manualWorkedMinutes,
     required int manualOvertimeMinutes,
     required int dailyRequiredMinutes,
@@ -171,7 +172,8 @@ class OvertimeBreakdown {
     final int dailyRequired =
         dailyRequiredMinutes <= 0 ? 0 : dailyRequiredMinutes;
     int attendanceDailyOvertime = 0;
-    for (final int worked in attendanceWorkedMinutes) {
+    for (final int worked
+        in dailyBasisWorkedMinutes ?? attendanceWorkedMinutes) {
       final int extra = worked - dailyRequired;
       if (extra > 0) attendanceDailyOvertime += extra;
     }
