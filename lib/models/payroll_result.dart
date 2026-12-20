@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import '../core/format.dart';
 import 'monthly_adjustment.dart';
 
 /// One row of an earnings/deduction breakdown in a payslip.
@@ -287,7 +288,10 @@ class PayrollResult {
         if (unpaidLeaveDeductionRial > 0)
           PayrollLine(
               key: 'unpaidLeave',
-              label: 'کسر مرخصی بدون حقوق',
+              label: unpaidLeaveDays > 0
+                  ? 'کسور مرخصی بدون حقوق '
+                      '(${toPersianDigits(unpaidLeaveDays)} روز)'
+                  : 'کسر مرخصی بدون حقوق',
               amountRial: unpaidLeaveDeductionRial),
         if (otherDeductionsRial > 0)
           PayrollLine(
