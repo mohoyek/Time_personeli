@@ -202,14 +202,6 @@ class AppSettings {
     return parsed;
   }
 
-  static int _parseAnnualLeaveDays(String? value) {
-    final int? parsed = int.tryParse(value ?? '');
-    if (parsed == null || parsed <= 0 || parsed > maxAnnualLeaveDays) {
-      return defaultAnnualLeaveDays;
-    }
-    return parsed;
-  }
-
   static int _parseInt(String? value, int fallback) {
     final int? parsed = int.tryParse(value ?? '');
     return parsed == null || parsed < 0 ? fallback : parsed;
