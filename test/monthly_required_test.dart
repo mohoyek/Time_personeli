@@ -21,6 +21,8 @@ import 'package:time_personeli/services/month_payroll_service.dart';
 /// bases with the derived daily requirement and snapshot fields.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  sqfliteFfiInit();
+  databaseFactory = databaseFactoryFfi;
 
   group('required setting key and prefill', () {
     test('key uses YYYY-MM', () {
@@ -157,7 +159,7 @@ void main() {
         monthlyRequiredMinutes: 10560,
       );
       expect(breakdown.dailyBasisMinutes, (540 - 360) + (600 - 360));
-      expect(breakdown.workedMinutes, 1620);
+      expect(breakdown.workedMinutes, 1080);
       expect(breakdown.monthlyBasisMinutes, 0);
     });
 
@@ -202,11 +204,6 @@ void main() {
     late Repository repository;
     late MonthPayrollService service;
     const JalaliMonth month = JalaliMonth(1404, 9);
-
-    setUpAll(() {
-      sqfliteFfiInit();
-      databaseFactory = databaseFactoryFfi;
-    });
 
     setUp(() async {
       tempDir = Directory.systemTemp.createTempSync('time_personeli_req2_');
@@ -266,7 +263,7 @@ void main() {
       await repository.upsertWorkDay(floatingDay(day1));
       await repository.upsertWorkDay(floatingDay(day2));
 
-      // 600 minutes (10 hours): monthly overtime = 1620 - 600 = 1020.
+      // Two 9-hour days = 1080 minutes; monthly overtime = 1080 - 600 = 480.
       await repository.saveMonthlyRequiredMinutes(month, 600);
       final MonthRequirement requirement = deriveMonthRequirement(
         month: month,
@@ -282,8 +279,8 @@ void main() {
       expect(result.workingDaysCount, requirement.workingDaysCount);
       expect(result.dailyRequiredMinutes, requirement.dailyRequiredMinutes);
       expect(result.overtimeBasis, 'monthly');
-      expect(result.overtimeMinutes, 1620 - 600);
-      expect(result.monthlyBasisOvertimeMinutes, 1620 - 600);
+      expect(result.overtimeMinutes, 1080 - 600);
+      expect(result.monthlyBasisOvertimeMinutes, 1080 - 600);
       expect(
         result.dailyBasisOvertimeMinutes,
         2 * (540 - requirement.dailyRequiredMinutes),
@@ -307,7 +304,7 @@ void main() {
       final PayrollResult result = await service.calculate(month);
       expect(result.overtimeMinutes, 2 * (540 - daily));
       expect(result.dailyBasisOvertimeMinutes, 2 * (540 - daily));
-      expect(result.monthlyBasisOvertimeMinutes, 1620 - 600);
+      expect(result.monthlyBasisOvertimeMinutes, 1080 - 600);
       expect(result.dailyRequiredMinutes, daily);
     });
 
