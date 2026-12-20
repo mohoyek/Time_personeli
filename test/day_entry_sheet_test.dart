@@ -10,6 +10,7 @@ import 'package:time_personeli/data/repository.dart';
 import 'package:time_personeli/models/app_settings.dart';
 import 'package:time_personeli/models/law_parameters.dart';
 import 'package:time_personeli/models/law_version.dart';
+import 'package:time_personeli/models/mission.dart';
 import 'package:time_personeli/providers/app_providers.dart';
 import 'package:time_personeli/services/attendance_service.dart';
 import 'package:time_personeli/ui/theme.dart';
@@ -70,6 +71,9 @@ void main() {
         ProviderScope(
           overrides: <Override>[
             appDatabaseProvider.overrideWithValue(database),
+            monthMissionsProvider.overrideWith(
+              (Ref ref) async => const <Mission>[],
+            ),
           ],
           child: MaterialApp(
             theme: buildAppTheme(Brightness.light),
@@ -87,6 +91,9 @@ void main() {
         await tester.pump();
         if (find.text(waitFor).evaluate().isNotEmpty) break;
       }
+      // Let any remaining provider loads finish before teardown closes the DB.
+      await Future<void>.delayed(const Duration(milliseconds: 60));
+      await tester.pump();
     });
     await tester.pump();
   }
