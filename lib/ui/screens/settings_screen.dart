@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/app_info.dart';
 import '../../core/format.dart';
+import '../../core/leave_balance.dart';
 import '../../models/app_settings.dart';
 import '../../providers/app_providers.dart';
 import '../../services/attendance_service.dart';
@@ -27,8 +28,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
   final TextEditingController _insurance = TextEditingController();
   final TextEditingController _printNote = TextEditingController();
   final TextEditingController _copies = TextEditingController(text: '1');
-  final TextEditingController _dailyRequired = TextEditingController();
-  final TextEditingController _monthlyRequired = TextEditingController();
+  final TextEditingController _annualLeave = TextEditingController();
   final TextEditingController _breakMinutes = TextEditingController();
   final TextEditingController _fixedOvertimeRate = TextEditingController();
 
@@ -58,9 +58,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
       _insurance.text = settings.insuranceNumber;
       _printNote.text = settings.printNote;
       _copies.text = formatNumber(settings.printCopies);
-      _dailyRequired.text = requiredHoursText(settings.dailyRequiredMinutes);
-      _monthlyRequired.text =
-          requiredHoursText(settings.monthlyRequiredMinutes);
+      _annualLeave.text = formatNumber(settings.annualLeaveDays);
       _breakMinutes.text = formatNumber(settings.defaultBreakMinutes);
       _fixedOvertimeRate.text =
           formatNumber(settings.fixedOvertimeHourlyRate);
@@ -82,26 +80,18 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
     _insurance.dispose();
     _printNote.dispose();
     _copies.dispose();
-    _dailyRequired.dispose();
-    _monthlyRequired.dispose();
+    _annualLeave.dispose();
     _breakMinutes.dispose();
     _fixedOvertimeRate.dispose();
     super.dispose();
   }
 
   Future<void> _save() async {
-    final String? dailyError = dailyRequiredHoursError(_dailyRequired.text);
-    final String? monthlyError =
-        monthlyRequiredHoursError(_monthlyRequired.text);
-    if (dailyError != null || monthlyError != null) {
+    final String? annualLeaveError =
+        annualLeaveDaysError(_annualLeave.text);
+    if (annualLeaveError != null) {
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            <String?>[dailyError, monthlyError]
-                .whereType<String>()
-                .join(' '),
-          ),
-        ),
+        SnackBar(content: Text(annualLeaveError)),
       );
       return;
     }
@@ -121,10 +111,7 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
             printCopies: parseInteger(_copies.text).clamp(1, 9),
             themeMode: _themeMode,
             workEntryMode: _entryMode,
-            dailyRequiredMinutes:
-                requiredMinutesFromHoursText(_dailyRequired.text) ?? 0,
-            monthlyRequiredMinutes:
-                requiredMinutesFromHoursText(_monthlyRequired.text) ?? 0,
+            annualLeaveDays: parseInteger(_annualLeave.text),
             defaultBreakMinutes:
                 parseInteger(_breakMinutes.text).clamp(0, 1440),
             overtimeBasis: _overtimeBasis,
@@ -316,16 +303,19 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          _hoursField(
-                            _dailyRequired,
-                            'موظفی روزانه (ساعت)',
-                            hint: 'پیش‌فرض ۸ ساعت',
-                          ),
-                          const SizedBox(height: 10),
-                          _hoursField(
-                            _monthlyRequired,
-                            'موظفی ماهانه (ساعت)',
-                            hint: 'پیش‌فرض ۱۷۶ ساعت',
+                          TextField(
+                            controller: _annualLeave,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: const <TextInputFormatter>[
+                              ThousandsInputFormatter(),
+                            ],
+                            decoration: const InputDecoration(
+                              labelText: 'سهمیه مرخصی سالانه (روز)',
+                              hintText: 'پیش‌فرض ۲۶ روز',
+                              suffixText: 'روز',
+                              helperText:
+                                  'برای محاسبه مانده مرخصی در گزارش مرخصی',
+                            ),
                           ),
                           const SizedBox(height: 10),
                           _minutesField(
@@ -467,31 +457,6 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
           ? const <TextInputFormatter>[ThousandsInputFormatter()]
           : null,
       decoration: InputDecoration(labelText: label),
-    );
-  }
-
-  /// Required time is typed in hours (8 or 7.5) and stored in minutes. The
-  /// helper shows the stored value in the compact H:MM form.
-  Widget _hoursField(
-    TextEditingController controller,
-    String label, {
-    String? hint,
-  }) {
-    final int? minutes = requiredMinutesFromHoursText(controller.text);
-    return TextField(
-      controller: controller,
-      keyboardType: const TextInputType.numberWithOptions(decimal: true),
-      inputFormatters: const <TextInputFormatter>[
-        ThousandsInputFormatter(decimals: 2),
-      ],
-      onChanged: (_) => setState(() {}),
-      decoration: InputDecoration(
-        labelText: label,
-        hintText: hint,
-        suffixText: 'ساعت',
-        helperText:
-            minutes == null ? null : 'معادل ${formatMinutesCompact(minutes)}',
-      ),
     );
   }
 
